@@ -75,13 +75,13 @@ bool present_bugs() {
     claim_rewards(true);return changed;
 }
 bool rewards_available(bool bugs) {
-    if (!enabled() || !ready() || model().claimed.size()>=512) return false;
+    if (!enabled() || !ready() || model().claimed.size()>=kMaxClaims) return false;
     const int count=bugs?pairs():souls();
     const auto eligible=[&](const auto& table){for(const auto& r:table) if(count>=int(r.threshold)&&!model().claimed.contains(r.check)&&!g_pending.contains(r.check))return true;return false;};
     return bugs?eligible(kBugs):eligible(kPoes);
 }
 bool claim_rewards(bool bugs) {
-    if (!ensure() || model().claimed.size()>=512) return false;
+    if (!ensure() || model().claimed.size()>=kMaxClaims) return false;
     const int count=bugs?pairs():souls();bool queued=false;
     const auto queue=[&](const auto& table){for(const auto& r:table) if(count>=int(r.threshold)&&!model().claimed.contains(r.check)&&!g_pending.contains(r.check)) {
         if(svc_item->give_item(mod_ctx,r.check,r.item,ITEM_GIVE_RESOLVE|ITEM_GIVE_SILENT)==MOD_OK){g_pending.insert(r.check);queued=true;}
@@ -96,7 +96,7 @@ bool resolve(const ItemCheckInfo* info,ItemCheckResolution* out) {
     if (name.starts_with("bug:")) {
         int id=0;const auto text=name.substr(4);const auto parse=std::from_chars(text.data(),text.data()+text.size(),id);
         if(parse.ec!=std::errc{} || parse.ptr!=text.data()+text.size() || id<dItemNo_M_BEETLE_e || id>dItemNo_F_MAYFLY_e)return false;
-        const bool valid=ready()&&!model().claimed.contains(std::string(name))&&model().claimed.size()<512;
+        const bool valid=ready()&&!model().claimed.contains(std::string(name))&&model().claimed.size()<kMaxClaims;
         *out={uint8_t(valid?treasures::kGildedThread:economy::rare::kStoryAcknowledgment),uint8_t(dItemNo_ZORAS_JEWEL_e),true};return true;
     }
     const Milestone* reward=milestone(name);
@@ -104,7 +104,7 @@ bool resolve(const ItemCheckInfo* info,ItemCheckResolution* out) {
     if(name=="jovani_reward_2")reward=&kPoes[4];
     if(!reward)return false;
     const bool bugs=std::string_view(reward->check).starts_with("collection:bugs:");
-    const bool valid=((bugs?pairs():souls())>=int(reward->threshold)&&ready()&&!model().claimed.contains(reward->check)&&model().claimed.size()<512);
+    const bool valid=((bugs?pairs():souls())>=int(reward->threshold)&&ready()&&!model().claimed.contains(reward->check)&&model().claimed.size()<kMaxClaims);
     const uint8_t display=reward->item==0x38||reward->item==0x39?dItemNo_ZORAS_JEWEL_e:
         reward->shards?dItemNo_RED_BOTTLE_e:dItemNo_UTAWA_HEART_e;
     const bool native=name=="jovani_reward_1"||name=="jovani_reward_2";

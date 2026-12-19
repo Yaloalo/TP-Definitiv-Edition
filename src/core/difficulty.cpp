@@ -80,10 +80,12 @@ const char* tier_name() {
     if (!tuning::get().difficultyCurve) {
         return "Flat (curve disabled)";
     }
-    if (const Tier* dungeon = current_dungeon(); dungeon != nullptr) {
+    const int cleared = dungeons_cleared();
+    if (const Tier* dungeon = current_dungeon();
+        dungeon != nullptr && dungeon->multiplier >= kProgressMultiplier[cleared]) {
         return dungeon->name;
     }
-    return kProgressName[dungeons_cleared()];
+    return kProgressName[cleared];
 }
 
 }  // namespace remaster::difficulty

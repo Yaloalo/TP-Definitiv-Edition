@@ -43,6 +43,17 @@ inline bool payment_tag(std::span<const uint8_t> text) {
     for(const auto& tag:tags)if((tag.group==0&&(tag.type==37||tag.type==50))||(tag.group==5&&tag.type==9))return true;
     return false;
 }
+inline bool awaits_choice(std::span<const uint8_t> text) {
+    std::vector<Tag> tags;size_t size=0;if(!scan(text,tags,size))return false;
+    for(const auto& tag:tags)if(tag.group==0&&tag.type==32)return true;
+    return false;
+}
+inline size_t choice_count(std::span<const uint8_t> text) {
+    std::vector<Tag> tags;size_t size=0;if(!scan(text,tags,size))return 0;
+    size_t count=0;
+    for(const auto& tag:tags)if(tag.group==0&&(tag.type==8||tag.type==9||tag.type==30||tag.type==31||tag.type==51||tag.type==52))++count;
+    return count;
+}
 inline bool reword(std::span<const uint8_t> original,std::string_view body,
                    std::span<const char* const> options,std::vector<uint8_t>& out) {
     std::vector<Tag> tags;size_t length=0;if(!scan(original,tags,length))return false;
@@ -62,8 +73,8 @@ inline bool reword(std::span<const uint8_t> original,std::string_view body,
             if(inChoice)++choice;else{inChoice=true;choice=0;}
             labelWritten=false;
         }
-        // These substitutions only render an old price/name; they do not run quests.
-        const bool cosmetic=(tag.group==0&&(tag.type==0||tag.type==49||tag.type==50))||(tag.group==5&&tag.type==9);
+        // These substitutions only render an old price/name/scale; they do not run quests.
+        const bool cosmetic=(tag.group==0&&(tag.type==0||tag.type==3||tag.type==49||tag.type==50))||(tag.group==5&&tag.type==9);
         if(!cosmetic)out.insert(out.end(),original.begin()+tag.at,original.begin()+tag.at+tag.size);
         at=tag.at+tag.size;
     }

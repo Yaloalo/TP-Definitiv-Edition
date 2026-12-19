@@ -13,7 +13,7 @@ namespace remaster::economy::guild {
 namespace {
 bool equipment(const Recipe& r) {
     using namespace progression::treasures;
-    if(std::strcmp(r.stage,"R_SP160")==0&&!daNpcF_chkEvtBit(124))return false;
+    if(std::strcmp(r.stage,"R_SP160")==0&&!dComIfGs_isEventBit(0x2210))return false;
     if(r.honor)return true;
     if(r.benefit==kScoutStitch)return dComIfGs_isCollectCrystal(0);
     if(r.benefit==kFletching)return dComIfGs_isItemFirstBit(dItemNo_BOW_e);

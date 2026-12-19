@@ -114,7 +114,7 @@ ActorClock& clock_for(fopAc_ac_c* actor) {
 
 HookAction before_move(ModContext*, void* args, void*, void*) {
     auto* step = current_enemy_slow_step();
-    if (step == nullptr || step->actor == nullptr ||
+    if (step == nullptr || step->actor == nullptr || step->scale >= 0.999f ||
         mods::arg<fopAc_ac_c*>(args, 0) != step->actor) {
         return HOOK_CONTINUE;
     }
@@ -132,7 +132,8 @@ HookAction before_collision(ModContext*, void* args, void*, void*) {
     auto* step = current_enemy_slow_step();
     if (step && step->profile->beforeAnyCollision)
         step->profile->beforeAnyCollision(*step, mods::arg<dBgS_Acch*>(args, 0));
-    if (step == nullptr || step->actor == nullptr || step->directCollision == nullptr ||
+    if (step == nullptr || step->actor == nullptr || step->scale >= 0.999f ||
+        step->directCollision == nullptr ||
         mods::arg<dBgS_Acch*>(args, 0) != step->directCollision) return HOOK_CONTINUE;
     if (step->profile->beforeCollision != nullptr) step->profile->beforeCollision(*step);
     if (step->directCollision == nullptr) return HOOK_CONTINUE;
@@ -357,7 +358,7 @@ J3DFrameCtrl* s_updatedController = nullptr;
 float s_controllerScale = 1.0f;
 HookAction before_controller_update(ModContext*, void* args, void*, void*) {
     auto* step = current_enemy_slow_step();
-    if (step == nullptr || step->actor == nullptr) return HOOK_CONTINUE;
+    if (step == nullptr || step->actor == nullptr || step->scale >= 0.999f) return HOOK_CONTINUE;
     auto* controller = mods::arg<J3DFrameCtrl*>(args, 0);
     // Morph controllers already pass through frameUpdate; these are only the
     // separately registered expression/material controllers.
@@ -392,7 +393,7 @@ AnimationStep s_animation{};
 HookAction before_animation(ModContext*, void* args, void*, void*) {
     auto* animation = mods::arg<mDoExt_morf_c*>(args, 0);
     auto* step = current_enemy_slow_step();
-    if (owns_animation(step, animation)) {
+    if (step != nullptr && step->scale < 0.999f && owns_animation(step, animation)) {
         s_animation = {animation, animation->getPlaySpeed(), animation->mCurMorf,
                        animation->mMorfStep, step->scale};
         animation->setPlaySpeed(s_animation.rate * step->scale);
@@ -421,7 +422,7 @@ float s_eventRate = 0.0f;
 HookAction before_animation_event(ModContext*, void* args, void*, void*) {
     auto* controller = mods::arg<J3DFrameCtrl*>(args, 0);
     auto* step = current_enemy_slow_step();
-    if (step != nullptr && step->actor != nullptr &&
+    if (step != nullptr && step->actor != nullptr && step->scale < 0.999f &&
         owns_controller(step, controller)) {
         // checkPass looks forward by rate, not backward at the last update.
         // Without this, a single weapon event repeats on every slow frame.

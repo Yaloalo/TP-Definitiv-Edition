@@ -102,7 +102,8 @@ HookAction before_attack(ModContext*, void* args, void*, void*) {
     auto* step = chilfos_step();
     auto* actor = mods::arg<daE_KK_c*>(args, 0);
     if (step != nullptr && step->actor == actor && actor->mMoveMode == 3 &&
-        static_cast<int>(actor->mpMorfSO->getFrame()) == 24 && !step->freshAnimationFrame) {
+        actor->mpMorfSO != nullptr && static_cast<int>(actor->mpMorfSO->getFrame()) == 24 &&
+        !step->freshAnimationFrame) {
         step->values = {1.0f, actor->speedF, static_cast<float>(actor->field_0x67c),
                         static_cast<float>(actor->field_0x67e)};
     }

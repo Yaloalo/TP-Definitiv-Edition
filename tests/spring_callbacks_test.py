@@ -17,7 +17,8 @@ const char* dComIfGp_getStartStageName(){return stage.c_str();}
 struct daAlink_c{enum{BTN_A=1,BTN_B=2,BTN_X=4,BTN_Y=8,PROC_WAIT,PROC_SERVICE_WAIT,PROC_TIRED_WAIT,PROC_CROUCH,PROC_WOLF_WAIT,PROC_WOLF_SERVICE_WAIT,PROC_WOLF_TIRED_WAIT,PROC_WOLF_SIT};int mItemTrigger=8,mProcID=PROC_WAIT;float mMoveValue=0,mNormalSpeed=0,speedF=0;struct{bool ChkGroundHit(){return true;}}mLinkAcch;}link;auto* daAlink_getAlinkActorClass(){return &link;}int fopAcM_GetRoomNo(daAlink_c*){return room;}
 namespace mods{template<class T>T arg(void* p,int i){return *static_cast<T*>(static_cast<void**>(p)[i]);}}
 struct mDoCPd_c{static inline bool held=true,trig=true;static bool getHoldLockL(int){return held;}static bool getTrigY(int){return trig;}struct Pad{int mPressedButtonFlags=8;};static Pad&getCpadInfo(int){static Pad pad;return pad;}};
-namespace remaster::player{bool input_allowed(){return input&&active;}}
+namespace remaster::player{bool input_allowed(){return input&&active;}bool hold_l(){return mDoCPd_c::held;}}
+namespace remaster::presentation::controller_ui{enum class GcButton{A,B,X,Y,Z,L,R};const char* button_label(GcButton){return "L";}}
 int dComIfGs_getLife(){return life;}
 namespace remaster::healing::wolf{bool busy(){return false;}}
 namespace remaster::healing::stones{PRODUCTION_IDLE bool rest_available(daAlink_c* link){return safe&&idle(link);}}

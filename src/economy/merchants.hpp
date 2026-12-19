@@ -10,6 +10,7 @@ bool can_trade(const Relic&);
 bool trade(const Relic&);
 ModResult install();
 ModResult build_controls(UiElementHandle);
+void refresh_panel();
 void tick();
 void reset();
 bool enabled();

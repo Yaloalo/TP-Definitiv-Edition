@@ -9,8 +9,10 @@
 #include "d/d_menu_save.h"
 #include "d/d_file_select.h"
 #include "m_Do/m_Do_MemCard.h"
+#include "m_Do/m_Do_graphic.h"
 #include "d/d_ovlp_fade3.h"
 #include "JSystem/JFramework/JFWDisplay.h"
+#include "JSystem/JUtility/JUTFader.h"
 #include "Z2AudioLib/Z2SceneMgr.h"
 #include "services.hpp"
 
@@ -38,7 +40,10 @@ DEFINE_HOOK(&dComIfGs_isItemFirstBit, ItemFirstBit);
 DEFINE_HOOK(&daAlink_c::checkTreasureRupeeReturn, RupeeReturn);
 DEFINE_HOOK_SYMBOL("dOvlpFd3_c::dOvlpFd3_c", void(dOvlpFd3_c*), TransitionConstruct);
 DEFINE_HOOK(&dOvlpFd3_c::execFadeOut, TransitionFadeOut);
-DEFINE_HOOK(&JFWDisplay::startFadeOut, FadeOut);
+// JFWDisplay::startFadeOut is an inline wrapper; hook the out-of-line virtual JUTFader::startFadeOut
+// so OVERLAP3 transitions (such as entering Ordon Spring F_SP104:1) actually shorten the 103-frame
+// fade-out instead of leaving JUTFader in status 3 when execNextSnap calls startFadeIn!
+DEFINE_HOOK(&JUTFader::startFadeOut, FadeOut);
 DEFINE_HOOK(&Z2SceneMgr::setFadeOutStart, AudioFadeOut);
 DEFINE_HOOK(&Z2SceneMgr::load1stDynamicWave, AudioWaveWait);
 
@@ -72,8 +77,9 @@ u8 owned_message_send(dMsgObject_c* actor) {
         if (pRef->getSendFlag() == 5) {
             if (actor->getStatusLocal() == 21) {
                 actor->setButtonStatusLocal();
-                if (IF_DUSK((tuning::get().instantText && mDoCPd_c::getHoldB(0)) ||)
-                    mDoCPd_c::getTrigA(0) != 0 || mDoCPd_c::getTrigB(0) != 0) {
+                // Numeric donation/input prompts in dMsgObject_c::inputProc only dispatch on
+                // getTrigA or getTrigB; returning 2 on held B clears field_0x199 without acting.
+                if (mDoCPd_c::getTrigA(0) != 0 || mDoCPd_c::getTrigB(0) != 0) {
                     return 2;
                 }
                 return 0;
@@ -121,12 +127,13 @@ u8 owned_message_send(dMsgObject_c* actor) {
         return 0;
     }
 }
-HookAction send_before(ModContext*,void* args,void* result,void*) {
- if(!is_active()) return HOOK_CONTINUE;
- auto* actor=mods::arg<dMsgObject_c*>(args,0);
- if(!actor || !actor->mpRenProc) return HOOK_CONTINUE;
- *static_cast<u8*>(result)=owned_message_send(actor);
- return HOOK_SKIP_ORIGINAL;
+
+HookAction send_before(ModContext*, void* args, void* result, void*) {
+    if (!is_active()) return HOOK_CONTINUE;
+    auto* actor = mods::arg<dMsgObject_c*>(args, 0);
+    if (!actor || !actor->mpRenProc) return HOOK_CONTINUE;
+    *static_cast<u8*>(result) = owned_message_send(actor);
+    return HOOK_SKIP_ORIGINAL;
 }
 
 thread_local unsigned g_transitionConstructDepth = 0;
@@ -198,6 +205,12 @@ HookAction transition_before(ModContext*, void* args, void*, void*) {
         if (fade->mTimer == -1) {
             fade->mTimer = 0;
             mDoAud_setFadeOutStart(0);
+            // Guarantee JUTFader is ready (None = 0) before execNextSnap calls startFadeIn.
+            if (auto* display = JFWDisplay::getManager()) {
+                if (auto* fader = display->getFader(); fader && fader->getStatus() == JUTFader::FadeOut) {
+                    fader->setStatus(JUTFader::None, 0);
+                }
+            }
         }
     }
     return HOOK_CONTINUE;

@@ -20,7 +20,7 @@ ids={name: int(v,16) for v,name in re.findall(r'/\* (0x[0-9A-Fa-f]+) \*/ (dItemN
 rewards=(root/'src/progression/rewards.cpp').read_text()
 reward_callbacks=''.join(function(rewards,n) for n in ['rupee','resolve','item_pre'])
 checks=rewards[rewards.index('constexpr std::array<std::string_view, 12> kFlaskChecks'):rewards.index('};',rewards.index('constexpr std::array<std::string_view, 12> kFlaskChecks'))+2]
-used=set(re.findall(r'dItemNo_\w+', callbacks+reward_callbacks)) | {"dItemNo_WATER_BOTTLE_e"}
+used=set(re.findall(r'dItemNo_\w+', callbacks+reward_callbacks)) | {"dItemNo_WATER_BOTTLE_e", "dItemNo_CHUCHU_YELLOW_e"}
 enums='\n'.join(f'constexpr int {name}={ids[name]};' for name in sorted(used))
 fixture=r'''
 #include <algorithm>
@@ -30,10 +30,12 @@ fixture=r'''
 #include <cstdint>
 #include <iostream>
 #include "progression/model.hpp"
+#include "progression/treasure_model.hpp"
 using u8=uint8_t; using u16=uint16_t; using u32=uint32_t; using f32=float; using fpc_ProcID=uint32_t;
 constexpr int cPhs_ERROR_e=5; constexpr fpc_ProcID fpcM_ERROR_PROCESS_ID_e=0xffffffff;
-struct ModContext{}; constexpr int TRUE=1;using BOOL=int;constexpr int fpcNm_ShopItem_e=11;struct fopAc_ac_c{int profile=11;};
+struct ModContext{}; constexpr int TRUE=1,FALSE=0;using BOOL=int;constexpr int fpcNm_ShopItem_e=11,fpcNm_TAG_SHOPITM_e=12;struct fopAc_ac_c{int profile=11;};
 struct daShopItem_c:fopAc_ac_c {int m_itemNo=0;};
+struct daTag_ShopItem_c:fopAc_ac_c {fpc_ProcID child=1; fpc_ProcID getProcessID(){return child;}};
 struct dShopSystem_c {enum {ITEM_MAX_e=7};struct ItemCtrl {int id=0; int getItemIndex(int){return id;}} ctrl; ItemCtrl* getShopItemCtrlP(){return &ctrl;}};
 fopAc_ac_c* stockActor=nullptr;fopAc_ac_c* fopAcM_SearchByID(int){return stockActor;}int fopAcM_GetName(fopAc_ac_c* a){return a->profile;} struct daItem_c {int item,bit;};
 namespace daItem_prm {int getItemNo(daItem_c* a){return a->item;} int getItemBitNo(daItem_c* a){return a->bit;}}
@@ -114,20 +116,22 @@ int main(){
  const int interrupts=healing::wolf::interrupts,hits=resources::ammo::hits;
  amount=-4;life_pre(nullptr,healArgs,nullptr,nullptr);
  assert(!g_drinking&&progress().charges==2&&healing::wolf::interrupts==interrupts+1&&resources::ammo::hits==hits+1);
- // Real quest containers survive conversion and an existing empty slot becomes the flask.
- progress().bottleSlot=255; bottles[0]=dItemNo_WATER_BOTTLE_e; bottles[1]=0x66; bottles[2]=0x7e; bottles[3]=dItemNo_EMPTY_BOTTLE_e;
- normalize_bottles(); assert(progress().bottleSlot==14 && bottles[0]==dItemNo_WATER_BOTTLE_e && bottles[1]==0x66 && bottles[2]==0x7e && bottles[3]==dItemNo_RED_BOTTLE_e);
+ // Real quest containers and Yellow Chu Jelly (lantern oil) survive conversion; an existing empty slot becomes the flask.
+ progress().bottleSlot=255; bottles[0]=dItemNo_WATER_BOTTLE_e; bottles[1]=0x66; bottles[2]=dItemNo_CHUCHU_YELLOW_e; bottles[3]=dItemNo_EMPTY_BOTTLE_e;
+ normalize_bottles(); assert(progress().bottleSlot==14 && bottles[0]==dItemNo_WATER_BOTTLE_e && bottles[1]==0x66 && bottles[2]==dItemNo_CHUCHU_YELLOW_e && bottles[3]==dItemNo_RED_BOTTLE_e);
  progress().bottleSlot=255; bottles[3]=dItemNo_WATER_BOTTLE_e; normalize_bottles(); assert(progress().bottleSlot==255 && bottles[3]==dItemNo_WATER_BOTTLE_e);
  bottles[3]=dItemNo_EMPTY_BOTTLE_e; normalize_bottles();
- // Disposable coin/heart spawns vanish; permanent checks and heart containers survive.
+ // Disposable coin/heart spawns and temporary mDan bits (0..127) vanish; permanent mMemory bits (128..159) and heart containers survive.
  int spawnItem=1,bit=-1; const void* pos=nullptr; void* dropArgs[]={&pos,&spawnItem,&bit}; fpc_ProcID drop=7;
  assert(drop_pre(nullptr,dropArgs,&drop,nullptr)==HOOK_SKIP_ORIGINAL && drop==fpcM_ERROR_PROCESS_ID_e);
- bit=10; assert(drop_pre(nullptr,dropArgs,&drop,nullptr)==HOOK_CONTINUE);
+ bit=10; assert(drop_pre(nullptr,dropArgs,&drop,nullptr)==HOOK_SKIP_ORIGINAL);
+ bit=130; assert(drop_pre(nullptr,dropArgs,&drop,nullptr)==HOOK_CONTINUE);
  daItem_c field{0,10}; auto* fieldPtr=&field; void* fieldArgs[]={&fieldPtr};
  assert(field_item_pre(nullptr,fieldArgs,&result,nullptr)==HOOK_SKIP_ORIGINAL && result==cPhs_ERROR_e);
  field.item=0x21; assert(field_item_pre(nullptr,fieldArgs,&result,nullptr)==HOOK_CONTINUE);
  field.item=0x22; assert(field_item_pre(nullptr,fieldArgs,&result,nullptr)==HOOK_CONTINUE);
- field.item=1; assert(field_item_pre(nullptr,fieldArgs,&result,nullptr)==HOOK_CONTINUE);
+ field.item=1; assert(field_item_pre(nullptr,fieldArgs,&result,nullptr)==HOOK_SKIP_ORIGINAL);
+ field.bit=130; assert(field_item_pre(nullptr,fieldArgs,&result,nullptr)==HOOK_CONTINUE);
  field.bit=255; assert(field_item_pre(nullptr,fieldArgs,&result,nullptr)==HOOK_SKIP_ORIGINAL);
  assert(mounted_drink_pre(nullptr,args,&result,nullptr)==HOOK_SKIP_ORIGINAL && result==0);
  daShopItem_c stock; stock.m_itemNo=dItemNo_RED_BOTTLE_e; auto* pstock=&stock; void* stockArgs[]={&pstock};

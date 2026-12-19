@@ -7,6 +7,37 @@ inline constexpr uint8_t kRelicFind=0x4e, kGildedThread=0x52, kUpgradeGift=0x57;
 inline constexpr uint32_t kSunward=8, kMirrorWard=16, kFletching=32, kScoutStitch=64, kBombHarness=128;
 inline constexpr const char* kSunwardRelic="relic:sunward";
 inline constexpr const char* kMirrorRelic="relic:mirror";
+
+// In Twilight Princess (d_save.h:1005-1008), ONLY itemBitNo 128..159 (MEMORY_ITEM..159)
+// are permanent stage save bits. Bits 0..127 (mDan) and 160..207 (mZone rocks/pots/grass/room)
+// are temporary session bits and must NEVER be converted into world relics!
+inline constexpr bool persistent_item_bit(int bit) {
+    return bit >= 128 && bit < 160;
+}
+
+inline bool persistent_freestanding_check(std::string_view name) {
+    if (!name.starts_with("freestanding:")) return false;
+    const auto colon = name.rfind(':');
+    if (colon == std::string_view::npos || colon + 1 >= name.size()) return false;
+    int bit = -1;
+    const auto tail = name.substr(colon + 1);
+    const auto parsed = std::from_chars(tail.data(), tail.data() + tail.size(), bit);
+    return parsed.ec == std::errc{} && parsed.ptr == tail.data() + tail.size() && persistent_item_bit(bit);
+}
+
+inline bool scrub_transient_claims(Model& m) {
+    bool removed = false;
+    for (auto it = m.claimed.begin(); it != m.claimed.end();) {
+        if (it->starts_with("freestanding:") && !persistent_freestanding_check(*it) && find(*it) == nullptr) {
+            it = m.claimed.erase(it);
+            removed = true;
+        } else {
+            ++it;
+        }
+    }
+    return removed;
+}
+
 inline bool bug(std::string_view name) {
     if(!name.starts_with("bug:"))return false;
     int id=0;auto s=name.substr(4);auto parsed=std::from_chars(s.data(),s.data()+s.size(),id);

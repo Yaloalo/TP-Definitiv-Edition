@@ -2691,19 +2691,20 @@ void toggle_public_hud_glows(ModContext*,void*) {
 
 ModResult build_layout_panel(ModContext*,UiElementHandle pane,void*,ModError*) {
     svc_ui->pane_add_section(mod_ctx,pane,"TP Classic Modern Controller UI");
-    svc_ui->pane_add_section(mod_ctx,pane,"Controller Design");
-    svc_ui->pane_add_text(mod_ctx,pane,"Choose before starting the game. Once the game starts, restart Dusklight to change the design.",nullptr);
+    static const char* const kStyleOptions[] = {"PlayStation", "Xbox", "Nintendo Switch"};
     UiControlDesc style=UI_CONTROL_DESC_INIT;
-    style.kind=UI_CONTROL_BUTTON;
+    style.kind=UI_CONTROL_DROPDOWN;
+    style.label="Controller Design";
+    style.help_rml="Choose before starting gameplay. Restart Dusklight to switch designs after textures load.";
+    style.tooltip="Choose before starting gameplay (restart to switch after loading)";
+    style.binding=UI_BINDING_CONFIG_VAR;
+    style.config_var=g_controllerStyle;
+    style.options=kStyleOptions;
+    style.option_count=3;
     style.is_disabled=controller_style_locked;
-    style.label="PlayStation"; style.on_pressed=select_playstation; style.is_selected=playstation_selected;
-    svc_ui->pane_add_control(mod_ctx,pane,&style,nullptr);
-    style.label="Xbox"; style.on_pressed=select_xbox; style.is_selected=xbox_selected;
-    svc_ui->pane_add_control(mod_ctx,pane,&style,nullptr);
-    style.label="Switch"; style.on_pressed=select_switch; style.is_selected=switch_selected;
     svc_ui->pane_add_control(mod_ctx,pane,&style,nullptr);
 
-    svc_ui->pane_add_text(mod_ctx,pane,"Open the CONTROLLER UI tab in-game for visual options.",nullptr);
+    svc_ui->pane_add_text(mod_ctx,pane,"Open the CONTROLLER UI tab in-game for layout presets and prompt options.",nullptr);
     if (kDeveloperOptions)
         svc_ui->pane_add_text(mod_ctx,pane,"Developer build: CONTROLLER DEV exposes the full internal calibration editor.",nullptr);
     return MOD_OK;
@@ -3306,6 +3307,7 @@ HookAction before_button_cross_draw(ModContext*, void* args, void*, void*) {
 J2DPane* s_fishingCheckPane = nullptr;
 float s_fishingCheckBaseX=0, s_fishingCheckBaseY=0;
 float s_fishingCheckBaseSX=1, s_fishingCheckBaseSY=1;
+static void apply_meter_buttons_and_items(dMeter2Draw_c* meter);
 HookAction before_meter_draw(ModContext*, void* args, void*, void*) {
     if (!enabled()) return HOOK_CONTINUE;
     s_activeMeter = args != nullptr ? mods::arg<dMeter2Draw_c*>(args, 0) : nullptr;
@@ -3462,6 +3464,7 @@ HookAction before_meter_draw(ModContext*, void* args, void*, void*) {
         } else if (wolfPreview) {
             s_activeMeter->field_0x620[1] = 18.0f;
         }
+        apply_meter_buttons_and_items(s_activeMeter);
     }
 
     return HOOK_CONTINUE;
@@ -4102,11 +4105,13 @@ void after_meter_draw(ModContext*, void* args, void*, void*) {
     }
     s_ammoScaleApplied = false;
     s_ammoScaleMeter = nullptr;
+    s_activeMeter = nullptr;
+}
 
+static void apply_meter_buttons_and_items(dMeter2Draw_c* meter) {
     apply_wolf_text_config(meter);
     if (meter == nullptr || meter->mpButtonParent == nullptr || meter->mpButtonA == nullptr ||
         meter->mpButtonB == nullptr || meter->mpButtonXY[0] == nullptr || meter->mpButtonXY[1] == nullptr) {
-        s_activeMeter = nullptr;
         return;
     }
 
@@ -4116,7 +4121,6 @@ void after_meter_draw(ModContext*, void* args, void*, void*) {
     J2DPane* x = meter->mpButtonXY[0]->getPanePtr();
     J2DPane* y = meter->mpButtonXY[1]->getPanePtr();
     if (parent == nullptr || a == nullptr || b == nullptr || x == nullptr || y == nullptr) {
-        s_activeMeter = nullptr;
         return;
     }
 
@@ -4415,12 +4419,6 @@ void after_meter_draw(ModContext*, void* args, void*, void*) {
             "TP Classic Modern Controller UI v1.0.0 - Item Wheel controller prompt replacements - by XandasLegend");
         s_logged = true;
     }
-
-    s_activeMeter = nullptr;
-
-    // A/B position is already handled in PaneTransHook using the measured
-    // local-space offsets. Do not call paneTrans() again here: doing so uses
-    // editor coordinates as raw pane coordinates and displaces Cross/Circle.
 }
 
 void free_resources() {
@@ -7336,7 +7334,9 @@ ModResult install() {
         }
     }
 
-    ModResult pre = mods::hook::add_pre<MeterDrawHook>(svc_hook, before_meter_draw);
+    HookOptions meterPreOpts = HOOK_OPTIONS_INIT;
+    meterPreOpts.priority = 16000;
+    ModResult pre = mods::hook::add_pre<MeterDrawHook>(svc_hook, before_meter_draw, &meterPreOpts);
     if (pre != MOD_OK) {
         free_resources();
         return mods::set_error(error, pre, "failed to install PRE hook for dMeter2Draw_c::draw");
@@ -7523,6 +7523,54 @@ ModResult shutdown() {
     g_layoutSchemaVersion = 0;
     free_resources();
     return MOD_OK;
+}
+
+const char* button_label(GcButton button) {
+    if (!enabled()) {
+        switch (button) {
+        case GcButton::A: return "A";
+        case GcButton::B: return "B";
+        case GcButton::X: return "X";
+        case GcButton::Y: return "Y";
+        case GcButton::Z: return "Z";
+        case GcButton::L: return "L";
+        case GcButton::R: return "R";
+        }
+    }
+    const int64_t style = s_controllerStyleLocked ? (s_useSwitch ? 2 : (s_useXbox ? 1 : 0)) : raw_controller_style();
+    if (style == 2) {
+        switch (button) {
+        case GcButton::A: return "A";
+        case GcButton::B: return "B";
+        case GcButton::X: return "X";
+        case GcButton::Y: return "Y";
+        case GcButton::Z: return "R";
+        case GcButton::L: return "ZL";
+        case GcButton::R: return "ZR";
+        }
+    }
+    const bool xbox = (style == 1);
+    const ButtonLayoutPreset preset = current_layout_preset();
+    switch (button) {
+    case GcButton::A: return xbox ? "A" : "Cross";
+    case GcButton::B:
+        if (preset == ButtonLayoutPreset::SwapYB || preset == ButtonLayoutPreset::SwapXYXB)
+            return xbox ? "X" : "Square";
+        return xbox ? "B" : "Circle";
+    case GcButton::X:
+        if (preset == ButtonLayoutPreset::SwapXY) return xbox ? "X" : "Square";
+        if (preset == ButtonLayoutPreset::SwapXYXB) return xbox ? "B" : "Circle";
+        return xbox ? "Y" : "Triangle";
+    case GcButton::Y:
+        if (preset == ButtonLayoutPreset::SwapXY || preset == ButtonLayoutPreset::SwapXYXB)
+            return xbox ? "Y" : "Triangle";
+        if (preset == ButtonLayoutPreset::SwapYB) return xbox ? "B" : "Circle";
+        return xbox ? "X" : "Square";
+    case GcButton::Z: return xbox ? "RB" : "R1";
+    case GcButton::L: return xbox ? "LT" : "L2";
+    case GcButton::R: return xbox ? "RT" : "R2";
+    }
+    return "?";
 }
 
 }

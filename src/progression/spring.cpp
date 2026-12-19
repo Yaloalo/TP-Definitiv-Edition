@@ -3,15 +3,14 @@
 #include "progression/growth.hpp"
 #include "progression/rewards.hpp"
 #include "healing/rest_stones.hpp"
+#include "presentation/controller_ui.hpp"
 #include "core/hooks.hpp"
 #include "core/player.hpp"
 #include "core/tuning.hpp"
 #include "m_Do/m_Do_controller_pad.h"
-#include "m_Do/m_Do_ext.h"
-#include "JSystem/JUtility/JUTFont.h"
-#include "JSystem/J2DGraph/J2DGrafContext.h"
 #include <cstring>
 #include <fmt/format.h>
+
 namespace remaster::progression::spring {
 namespace {
 UiDialogHandle g_dialog=0;
@@ -46,8 +45,8 @@ void reset(ModContext*,uint32_t,void*) {
     if (g_dialog) svc_ui->dialog_close(mod_ctx,g_dialog);
     g_dialog=0; g_slot=255;
 }
-HookAction interact_pre(ModContext*,void* args,void* result,void*) {
-    if (g_dialog || !player::input_allowed() || !mDoCPd_c::getHoldLockL(PAD_1) ||
+HookAction interact_pre(ModContext*,void* args,void*,void*) {
+    if (g_dialog || !player::input_allowed() || !player::hold_l() ||
         !mDoCPd_c::getTrigY(PAD_1)) return HOOK_CONTINUE;
     auto* link=mods::arg<daAlink_c*>(args,0);
     if(!link || link!=daAlink_getAlinkActorClass())return HOOK_CONTINUE;
@@ -58,9 +57,9 @@ HookAction interact_pre(ModContext*,void* args,void* result,void*) {
     link->mItemTrigger=triggers;
     if(!available)return HOOK_CONTINUE;
     UiDialogAction actions[3]={UI_DIALOG_ACTION_INIT,UI_DIALOG_ACTION_INIT,UI_DIALOG_ACTION_INIT};
-    actions[0].label="One heart → 20 stamina"; actions[0].on_pressed=exchange_pressed;
+    actions[0].label="One heart -> 20 stamina"; actions[0].on_pressed=exchange_pressed;
     actions[0].user_data=&g_slot; actions[0].keep_open=true; actions[0].is_disabled=exchange_disabled;
-    actions[1].label="20 stamina → one heart"; actions[1].on_pressed=exchange_pressed;
+    actions[1].label="20 stamina -> one heart"; actions[1].on_pressed=exchange_pressed;
     actions[1].keep_open=true; actions[1].is_disabled=exchange_disabled;
     actions[2].label="Leave the blessing"; actions[2].on_pressed=dismissed;
     auto desc=UiDialogDesc UI_DIALOG_DESC_INIT; const auto text=description();
@@ -73,9 +72,10 @@ HookAction interact_pre(ModContext*,void* args,void* result,void*) {
 }
 void hud_post(ModContext*,void*,void*,void*) {
     if (!player::input_allowed() || !here()) return;
-    auto* font=mDoExt_getSubFont(); if (!font) font=mDoExt_getMesgFont(); if (!font) return;
-    hud::draw_prompt("Ordonna's Blessing: hold L + press Y to exchange health/stamina");
-
+    using Btn = presentation::controller_ui::GcButton;
+    hud::draw_prompt(fmt::format("Ordonna's Blessing: hold {} + {} to exchange health/stamina",
+        presentation::controller_ui::button_label(Btn::L),
+        presentation::controller_ui::button_label(Btn::Y)));
 }
 }
 void tick() {
@@ -84,7 +84,7 @@ void tick() {
     if (!model().claimed.contains("intro:growth-spring")) {
         UiToastDesc notice=UI_TOAST_DESC_INIT;
         notice.title_rml="Ordonna's Blessing";
-        notice.body_rml="Return to the rest stone at Ordon Spring to exchange earned hearts and stamina. Hold L + press Y.";
+        notice.body_rml="Return to the rest stone at Ordon Spring to exchange earned hearts and stamina.";
         if (svc_ui->push_toast(mod_ctx,&notice)==MOD_OK) { model().claim("intro:growth-spring",0xff); persist(); }
     }
 }

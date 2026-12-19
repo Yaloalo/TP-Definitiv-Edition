@@ -16,6 +16,7 @@ namespace {
 DEFINE_HOOK(&daAlink_c::checkCutLargeTurnState, GreatSpin);
 DEFINE_HOOK(&daAlink_c::setCutType, CutType);
 DEFINE_HOOK(&daAlink_c::procGuardSlipInit, GuardSlip);
+DEFINE_HOOK(&daAlink_c::procGuardSlip, GuardSlipRun);
 DEFINE_HOOK(&daAlink_c::setSmallGuard, SmallGuard);
 DEFINE_HOOK(&daAlink_c::checkCutAction, CutAction);
 InputState g_input;
@@ -48,7 +49,13 @@ void sample_before(ModContext*, void* args, void*, void*) {
     if (g_binding != tuning::get().heavyControllerButton) {
         g_input = {}; g_binding = tuning::get().heavyControllerButton;
     }
+    const bool holdBufferedCounter = link->mProcID == daAlink_c::PROC_GUARD_SLIP &&
+        g_input.pending == 1 && g_input.counter > 0;
     g_input.sample(sample.heavy, enabled(link) && sample.focused && sample.available, sample.device);
+    if (holdBufferedCounter && enabled(link) && sample.focused && sample.available && g_input.pending == 0) {
+        // Do not expire a Guard Counter pressed on block impact before slide recoil settles.
+        g_input.pending = 1;
+    }
     g_parryAge = std::min(1000, g_parryAge + 1);
     stance::tick();
     if (!enabled(link)) g_attack = Attack::Ordinary;
@@ -92,7 +99,7 @@ void block_received(daAlink_c* link) {
     stamina::drain(static_cast<float>(tuning::get().costBlock), "blocked impact");
     if (!ready()) {
         g_input.consume(); link->procGuardBreakInit();
-    } else g_input.blocked(30);
+    } else g_input.blocked(36);
 }
 HookAction guard_pre(ModContext*, void* args, void* result, void*) {
     auto* link = mods::arg<daAlink_c*>(args, 0);
@@ -115,6 +122,16 @@ void guard_post(ModContext*, void* args, void* result, void*) {
     if (ordinary_shield(link) && result && *static_cast<int*>(result) &&
         link->mProcID == daAlink_c::PROC_GUARD_SLIP) block_received(link);
 }
+void guard_slip_post(ModContext*, void* args, void* result, void*) {
+    auto* link = mods::arg<daAlink_c*>(args, 0);
+    if (!enabled(link) || link->mProcID != daAlink_c::PROC_GUARD_SLIP ||
+        !g_input.pending || g_input.counter <= 0) return;
+    if (link->mProcVar1.field_0x300a != 0 && link->mNormalSpeed > 6.0f) return;
+    int actionResult = 0;
+    if (try_action(link, actionResult) && actionResult && result) {
+        *static_cast<int*>(result) = actionResult;
+    }
+}
 void small_guard_post(ModContext*, void* args, void*, void*) {
     auto* link = mods::arg<daAlink_c*>(args, 0);
     if (ordinary_shield(link)) block_received(link);
@@ -125,17 +142,25 @@ void loaded(ModContext*, uint32_t, void*) { reset(); }
 bool try_action(daAlink_c* link, int& result) {
     if (!enabled(link) || !g_input.pending) return false;
     if (!ready()) { g_input.consume(); result = 0; return true; }
-    if (link->mEquipItem != 0x103 || !link->mLinkAcch.ChkGroundHit() ||
+    const bool swordReady = link->mEquipItem == 0x103 ||
+        (link->mEquipItem == dItemNo_NONE_e && daPy_py_c::checkSwordGet());
+    if (!swordReady || !link->mLinkAcch.ChkGroundHit() ||
         link->checkRideOn() || link->checkGrabAnime() || link->checkEquipAnime() ||
         link->checkUpperReadyThrowAnime() || link->checkModeFlg(0x70C52) ||
         daAlink_c::checkNotBattleStage()) return false;
-    // Only neutral grounded actions (or completed guard recovery when native
-    // checkItemAction is called). Never cancel another swing, dodge or item.
+    // Only neutral grounded actions (or guard recoil recovery). Never cancel
+    // another swing, active dodge roll/flip or item action.
     switch (link->mProcID) {
     case daAlink_c::PROC_WAIT: case daAlink_c::PROC_MOVE:
     case daAlink_c::PROC_ATN_ACTOR_WAIT: case daAlink_c::PROC_ATN_ACTOR_MOVE:
+    case daAlink_c::PROC_ATN_MOVE: case daAlink_c::PROC_STEP_MOVE:
+    case daAlink_c::PROC_WAIT_TURN: case daAlink_c::PROC_MOVE_TURN:
+    case daAlink_c::PROC_SIDESTEP_LAND: case daAlink_c::PROC_BACK_JUMP_LAND:
     case daAlink_c::PROC_GUARD_SLIP: break;
     default: return false;
+    }
+    if (link->mEquipItem != 0x103) {
+        link->setSwordModel();
     }
     g_start = g_input.counter > 0 ? Attack::GuardCounter : Attack::Heavy;
     link->resetCombo(TRUE);
@@ -183,6 +208,7 @@ ModResult install() {
     if (r == MOD_OK) r = mods::hook::add_pre<GreatSpin>(great_spin_pre);
     if (r == MOD_OK) r = mods::hook::add_pre<GuardSlip>(guard_pre);
     if (r == MOD_OK) r = mods::hook::add_post<GuardSlip>(guard_post);
+    if (r == MOD_OK) r = mods::hook::add_post<GuardSlipRun>(guard_slip_post);
     if (r == MOD_OK) r = mods::hook::add_post<SmallGuard>(small_guard_post);
     if (r == MOD_OK) r = svc_save->observe_saves(mod_ctx, loaded, loaded, nullptr, nullptr, nullptr);
     return r;

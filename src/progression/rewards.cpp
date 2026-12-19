@@ -7,7 +7,9 @@
 #include "economy/rare.hpp"
 #include "progression/collections.hpp"
 #include "progression/treasures.hpp"
+#include "progression/treasure_model.hpp"
 #include "services.hpp"
+#include "d/d_file_select.h"
 #include "d/d_item.h"
 #include "d/actor/d_a_alink.h"
 #include "d/d_item_data.h"
@@ -22,7 +24,9 @@ bool g_ready = false;
 DEFINE_HOOK_SYMBOL("getItemFunc", void(u8), GetItem);
 DEFINE_HOOK_SYMBOL("dusk::mods::item_check_message", u32(u16, u32), CheckMessage);
 DEFINE_HOOK(&daAlink_c::checkEndMessage, ItemMessage);
+DEFINE_HOOK(&dFile_select_c::_create, FileSelectOpen);
 MessageId g_shardMessage = 0, g_staminaMessage = 0;
+
 // Twelve world shards plus eight collection shards preserve five capacity upgrades.
 // Check coordinates come from the community location catalogue.
 constexpr std::array<std::string_view, 12> kFlaskChecks = {
@@ -39,9 +43,10 @@ bool resolve(ModContext*, const ItemCheckInfo* info, ItemCheckResolution* out, v
     if (treasures::resolve(info,out)) return true;
     if (!is_active()) return false;
     const std::string_view name(info->name);
-    // Shop stock must preserve equipment/quest checks, and can never award farmable shards.
+    // Shop stock and temporary non-128..159 freestanding bits can never award world upgrades.
     if (!(tuning::get().removeCurrency && rupee(info->vanilla_item)) && !resources::ammo::removes_pickup(info->vanilla_item)) return false;
     if (name.starts_with("shop:") || name.ends_with(":255") || name.ends_with(":-1")) return false;
+    if (name.starts_with("freestanding:") && !treasures::persistent_freestanding_check(name)) return false;
     const bool flask = tuning::get().flaskEnabled &&
         std::find(kFlaskChecks.begin(), kFlaskChecks.end(), name) != kFlaskChecks.end();
     *out = {flask ? kFlaskShard : uint8_t(0x4e), uint8_t(flask ? dItemNo_RED_BOTTLE_e : dItemNo_ZORAS_JEWEL_e), true};
@@ -71,6 +76,11 @@ HookAction item_pre(ModContext*, void* args, void*, void*) {
         return HOOK_SKIP_ORIGINAL;
     return HOOK_CONTINUE;
 }
+HookAction file_select_pre(ModContext*, void*, void*, void*) {
+    // Dusklight calls save_no_slot() when File Select opens; unload active slot state immediately.
+    unload();
+    return HOOK_CONTINUE;
+}
 void on_new(ModContext*, uint32_t slot, void*) {
     economy::merchants::reset();
     healing::save_slot_changed(slot, true);
@@ -79,7 +89,12 @@ void on_new(ModContext*, uint32_t slot, void*) {
     g_model = {}; g_model.refill(tuning::get().flaskStartingCharges, tuning::get().flaskMaximumCharges);
     healing::reset(); persist();
 }
-void on_load(ModContext*, uint32_t slot, void*) { economy::merchants::reset(); healing::save_slot_changed(slot, false); load(); }
+void on_load(ModContext*, uint32_t slot, void*) {
+    economy::merchants::reset();
+    healing::save_slot_changed(slot, false);
+    load();
+    if (g_ready && treasures::scrub_transient_claims(g_model)) persist();
+}
 void check_message_post(ModContext*, void*, void* result, void*) {
     if (!is_active()) return;
     auto& id = *static_cast<u32*>(result);
@@ -114,6 +129,10 @@ ModResult register_text(const char* text, MessageId* id) {
 Model& model() { return g_model; }
 bool ready() { return g_ready; }
 int stamina_bonus() { return is_active() && g_ready ? g_model.stamina_bonus() : 0; }
+void unload() {
+    g_ready = false;
+    g_model = {};
+}
 void persist() {
     if (!is_active() || !g_ready) return;
     const auto bytes = encode(g_model);
@@ -145,6 +164,7 @@ ModResult install() {
     if (result == MOD_OK) result = mods::hook::add_pre<GetItem>(item_pre);
     if (result == MOD_OK) result = mods::hook::add_pre<ItemMessage>(item_message);
     if (result == MOD_OK) result = mods::hook::add_post<CheckMessage>(check_message_post);
+    if (result == MOD_OK) result = mods::hook::add_pre<FileSelectOpen>(file_select_pre);
     if (result == MOD_OK) result = register_text("You found a Flask Shard!\nFour shards add one Sacred Flask charge.", &g_shardMessage);
     if (result == MOD_OK) result = register_text("You found a Growth Fragment!\nFive fragments form a blessing. Choose health or stamina in your equipment menu.", &g_staminaMessage);
     return result;

@@ -25,10 +25,12 @@ using LinkSetStickData = hooks::StickData;
 DEFINE_HOOK(&daAlink_c::procCutTurnMove, LinkChargedCutDecision);
 DEFINE_HOOK(&daAlink_c::procCutJumpLand, LinkJumpLanding);
 DEFINE_HOOK(&daAlink_c::procCutLargeJumpLand, LinkJumpStrikeLanding);
+DEFINE_HOOK(&daAlink_c::setCutDash, LinkSetCutDash);
 
 // --- Charging hooks (observe successful proc inits) ---
 DEFINE_HOOK(&daAlink_c::procFrontRollInit, LinkFrontRollInit);
 DEFINE_HOOK(&daAlink_c::procSideRollInit, LinkSideRollInit);
+DEFINE_HOOK(&daAlink_c::procTurnMoveInit, LinkTurnMoveInit);
 DEFINE_HOOK(&daAlink_c::procSideStepInit, LinkSideStepInit);
 DEFINE_HOOK(&daAlink_c::procBackJumpInit, LinkBackJumpInit);
 DEFINE_HOOK(&daAlink_c::procCutNormalInit, LinkCutNormalInit);
@@ -40,6 +42,11 @@ DEFINE_HOOK(&daAlink_c::procCutHeadInit, LinkCutHeadInit);
 DEFINE_HOOK(&daAlink_c::procCutFinishJumpUpInit, LinkCutFinishJumpUpInit);
 DEFINE_HOOK(&daAlink_c::procCutDownInit, LinkCutDownInit);
 DEFINE_HOOK(&daAlink_c::procGuardAttackInit, LinkGuardAttackInit);
+DEFINE_HOOK(&daAlink_c::procWolfWaitAttackInit, WolfWaitAttackInit);
+DEFINE_HOOK(&daAlink_c::procWolfJumpAttackInit, WolfJumpAttackInit);
+DEFINE_HOOK(&daAlink_c::procWolfRollAttackInit, WolfRollAttackInit);
+DEFINE_HOOK(&daAlink_c::procWolfSideStepInit, WolfSideStepInit);
+DEFINE_HOOK(&daAlink_c::procWolfBackJumpInit, WolfBackJumpInit);
 
 struct Model {
     float current = 0.0f;
@@ -52,6 +59,10 @@ Model g_model;
 
 bool enabled() {
     return is_active() && tuning::get().staminaEnabled;
+}
+
+bool in_demo_or_event(daAlink_c* link) {
+    return link != nullptr && (link->checkEventRun() || link->checkPlayerDemoMode());
 }
 
 float maximum() {
@@ -70,7 +81,10 @@ bool can_act() {
 }
 
 void spend(int64_t cost, const char* what) {
-    if (!enabled() || cost <= 0) {
+    if (!enabled() || cost <= 0 || !player::gameplay_running()) {
+        return;
+    }
+    if (in_demo_or_event(daAlink_getAlinkActorClass())) {
         return;
     }
     g_model.current = std::max(0.0f, g_model.current - static_cast<float>(cost));
@@ -93,6 +107,7 @@ bool succeeded(void* retval) {
 bool is_stamina_do_status(u8 status) {
     switch (status) {
     case BUTTON_STATUS_UNK_121:        // roll
+    case BUTTON_STATUS_DASH:           // wolf dash
     case BUTTON_STATUS_JUMP:           // sidestep / backflip while targeting
     case BUTTON_STATUS_UNK_134:        // jump attack
     case BUTTON_STATUS_HELM_SPLITTER:
@@ -106,7 +121,7 @@ bool is_stamina_do_status(u8 status) {
 // Single decideCommonDoStatus hook for the whole mod (one DEFINE_HOOK per target).
 void on_decide_do_status_post(ModContext*, void* args, void*, void*) {
     auto* link = mods::arg<daAlink_c*>(args, 0);
-    if (link == nullptr || !is_active()) {
+    if (link == nullptr || !is_active() || !player::gameplay_running() || in_demo_or_event(link)) {
         return;
     }
     movement::sprint::after_decide_do_status(link);
@@ -116,18 +131,32 @@ void on_decide_do_status_post(ModContext*, void* args, void*, void*) {
 }
 
 void on_set_stick_data_post(ModContext*, void* args, void*, void*) {
-    if (can_act()) {
+    if (can_act() || !player::gameplay_running()) {
         return;
     }
     auto* link = mods::arg<daAlink_c*>(args, 0);
-    // Wolf attacks are not part of milestone 1; leave them alone.
-    if (link != nullptr && !link->checkWolf()) {
+    if (link != nullptr && !in_demo_or_event(link)) {
         link->mItemTrigger &= static_cast<u8>(~daAlink_c::BTN_B);
     }
 }
 
+HookAction on_cut_dash_pre(ModContext*, void* args, void* retval, void*) {
+    auto* link = mods::arg<daAlink_c*>(args, 0);
+    if (can_act() || !player::gameplay_running() || in_demo_or_event(link)) {
+        return HOOK_CONTINUE;
+    }
+    if (retval != nullptr) {
+        *static_cast<int*>(retval) = 0;
+    }
+    return HOOK_SKIP_ORIGINAL;
+}
+
 HookAction on_guard_attack_pre(ModContext*, void* args, void* retval, void*) {
-    if (can_act() && manual_shield::allow_guard_attack(mods::arg<daAlink_c*>(args, 0))) {
+    auto* link = mods::arg<daAlink_c*>(args, 0);
+    if (link != nullptr && (link->checkEventRun() || link->checkPlayerDemoMode())) {
+        return HOOK_CONTINUE;
+    }
+    if (can_act() && manual_shield::allow_guard_attack(link)) {
         return HOOK_CONTINUE;
     }
     if (retval != nullptr) {
@@ -209,10 +238,15 @@ void spin_charge_post(ModContext*, void* args, void* result, void*) {
 
 }  // namespace
 
+void reset() {
+    g_model = {};
+}
+
 ModResult install() {
     using V = tuning::Values;
     ModResult r = mods::hook::add_post<LinkDecideCommonDoStatus>(on_decide_do_status_post);
     if (r == MOD_OK) r = mods::hook::add_post<LinkSetStickData>(on_set_stick_data_post);
+    if (r == MOD_OK) r = mods::hook::add_pre<LinkSetCutDash>(on_cut_dash_pre);
     if (r == MOD_OK) r = mods::hook::add_pre<LinkGuardAttackInit>(on_guard_attack_pre);
     if (r == MOD_OK) r = mods::hook::add_pre<LinkChargedCutDecision>(charged_cut_pre);
     if (r == MOD_OK) r = mods::hook::add_pre<LinkJumpLanding>(jump_landing_pre);
@@ -220,9 +254,11 @@ ModResult install() {
 
     if (r == MOD_OK) r = add_charge<LinkFrontRollInit>(on_roll_post, "roll");
     if (r == MOD_OK) r = add_charge<LinkSideRollInit>(on_roll_post, "side roll");
+    if (r == MOD_OK) r = add_charge<LinkTurnMoveInit>(on_targeted_dodge_post, "turn roll");
     if (r == MOD_OK) r = add_charge<LinkSideStepInit>(on_targeted_dodge_post, "sidestep");
     if (r == MOD_OK) r = add_charge<LinkBackJumpInit>(on_targeted_dodge_post, "back jump");
     if (r == MOD_OK) r = add_charge<LinkCutNormalInit>(charge_post<&V::costSwing>, "swing");
+    if (r == MOD_OK) r = add_charge<LinkSetCutDash>(charge_post<&V::costSwing>, "dash cut");
     if (r == MOD_OK) r = add_charge<LinkCutFinishInit>(finish_charge_post, "combo finisher");
     if (r == MOD_OK) r = add_charge<LinkCutTurnInit>(spin_charge_post, "spin attack");
     if (r == MOD_OK) r = add_charge<LinkJumpStrikeInit>(charge_post<&V::costTechnique>, "Jump Strike");
@@ -231,6 +267,11 @@ ModResult install() {
     if (r == MOD_OK) r = add_charge<LinkCutFinishJumpUpInit>(charge_post<&V::costTechnique>, "back slice");
     if (r == MOD_OK) r = add_charge<LinkCutDownInit>(charge_post<&V::costTechnique>, "ending blow");
     if (r == MOD_OK) r = add_charge<LinkGuardAttackInit>(charge_post<&V::costShieldAttack>, "shield attack");
+    if (r == MOD_OK) r = add_charge<WolfWaitAttackInit>(charge_post<&V::costSwing>, "wolf bite");
+    if (r == MOD_OK) r = add_charge<WolfJumpAttackInit>(charge_post<&V::costTechnique>, "wolf jump attack");
+    if (r == MOD_OK) r = add_charge<WolfRollAttackInit>(charge_post<&V::costSpin>, "wolf spin");
+    if (r == MOD_OK) r = add_charge<WolfSideStepInit>(on_targeted_dodge_post, "wolf sidestep");
+    if (r == MOD_OK) r = add_charge<WolfBackJumpInit>(on_targeted_dodge_post, "wolf backflip");
     return r;
 }
 
@@ -269,7 +310,10 @@ void tick(daAlink_c* link) {
 }
 
 void drain(float amount, const char* what) {
-    if (!enabled() || amount <= 0.0f) {
+    if (!enabled() || amount <= 0.0f || !player::gameplay_running()) {
+        return;
+    }
+    if (in_demo_or_event(daAlink_getAlinkActorClass())) {
         return;
     }
     const bool wasExhausted = g_model.exhausted;

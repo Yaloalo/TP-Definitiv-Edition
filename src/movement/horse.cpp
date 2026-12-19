@@ -52,6 +52,7 @@ void movement_post(ModContext*,void* args,void* result,void*) {
     auto* horse=mods::arg<daHorse_c*>(args,0);
     if (!saved.eligible || horse!=saved.horse || !allowed(horse) || !result ||
         *static_cast<int*>(result)!=0 || !horse->checkInputOnR() || horse->m_acch.ChkWallHit() ||
+        horse->checkEndResetStateFlg0(daHorse_c::ERFLG0_UNK_1) ||
         responsiveness::angle_distance(horse->m_padStickAngleY,saved.shape)>0x6000) return;
     const float scale=multiplier(tuning::get().horseTurnSpeedPercent);
     horse->current.angle.y=responsiveness::extend_turn(saved.angle,horse->current.angle.y,horse->m_padStickAngleY,scale);

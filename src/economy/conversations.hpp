@@ -3,4 +3,5 @@
 namespace remaster::economy::conversations {
 ModResult install();
 void tick();
+void reset_state();
 }

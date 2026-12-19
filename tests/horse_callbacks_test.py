@@ -19,12 +19,12 @@ namespace remaster::player {bool input_allowed(){return running;}}
 namespace remaster::tuning {struct Values{bool horseHandling=true;int64_t horseTurnSpeedPercent=150,horseAccelerationPercent=140,horseBrakingPercent=150;}cfg;auto& get(){return cfg;}}
 struct daHorse_c {
  enum daHorse_FLG0{FLG0_RODEO_MODE=1,FLG0_UNK_10000000=2,FLG0_UNK_100000=4,FLG0_UNK_200000=8,FLG0_UNK_40000=16,FLG0_UNK_4=32};
- enum {PROC_WAIT_e,PROC_MOVE_e,PROC_JUMP_e,PROC_LAND_e,PROC_STOP_e,PROC_TURN_e,PROC_LARGE_DAMAGE_e,PROC_TOOL_DEMO_e};
+ enum {PROC_WAIT_e,PROC_MOVE_e,PROC_JUMP_e,PROC_LAND_e,PROC_STOP_e,PROC_TURN_e,PROC_LARGE_DAMAGE_e,PROC_TOOL_DEMO_e,ERFLG0_UNK_1=1};
  struct{struct{s16 y=0;}angle;}current;struct{s16 y=0;}shape_angle;
  struct{bool ground=true,wall=false;bool ChkGroundHit(){return ground;}bool ChkWallHit(){return wall;}}m_acch;
- int m_procID=PROC_MOVE_e,m_demoMode=0,m_cowHit=0,field_0x1702=0,flags=0;
+ int m_procID=PROC_MOVE_e,m_demoMode=0,m_cowHit=0,field_0x1702=0,flags=0,endResetFlags=0;
  float speedF=20;bool input=true;s16 m_padStickAngleY=2000;
- bool checkStateFlg0(daHorse_FLG0 f){return flags&f;}bool checkInputOnR(){return input;}
+ bool checkStateFlg0(daHorse_FLG0 f){return flags&f;}bool checkEndResetStateFlg0(int f){return endResetFlags&f;}bool checkInputOnR(){return input;}
 };
 struct daAlink_c {bool mounted=true,event=false,aim=false,lock=false,hang=false;void* mTargetedActor=nullptr;daHorse_c* horse=nullptr;
  bool checkHorseRideOn(){return mounted;}void* getRideActor(){return horse;}bool checkEventRun(){return event;}
@@ -65,9 +65,9 @@ int main(){using namespace remaster;using namespace movement::horse;
  movement_pre(nullptr,a,nullptr,nullptr);assert(chase(&h.speedF,30,2)==2);
  h.current.angle.y=h.shape_angle.y=100;movement_post(nullptr,a,&result,nullptr);assert(h.current.angle.y==100&&g_calls.empty());}
  active=running=true;tuning::cfg={};h={};link={};link.horse=&h;
- // Early native obstruction results, wall corrections and reverse steering survive.
- for(int gate=0;gate<4;++gate){h={};result=gate==0?4:0;h.m_acch.wall=gate==1;
- h.m_padStickAngleY=gate==2?-30000:2000;h.input=gate!=3;
+ // Early native obstruction results, wall corrections, fence-jump tag alignment and reverse steering survive.
+ for(int gate=0;gate<5;++gate){h={};result=gate==0?4:0;h.m_acch.wall=gate==1;
+ h.m_padStickAngleY=gate==2?-30000:2000;h.input=gate!=3;h.endResetFlags=gate==4?daHorse_c::ERFLG0_UNK_1:0;
  movement_pre(nullptr,a,nullptr,nullptr);h.current.angle.y=h.shape_angle.y=100;
  movement_post(nullptr,a,&result,nullptr);assert(h.current.angle.y==100);}
  // Wrapped angles and no overshoot.

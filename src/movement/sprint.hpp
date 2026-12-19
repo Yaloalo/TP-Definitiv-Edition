@@ -13,6 +13,7 @@ class daAlink_c;
 namespace remaster::movement::sprint {
 
 ModResult install();
+void reset();
 
 // Called once per 30 Hz tick from player.cpp, before stamina::tick.
 void tick(daAlink_c* link);

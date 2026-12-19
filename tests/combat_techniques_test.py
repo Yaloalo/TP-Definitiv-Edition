@@ -18,9 +18,10 @@ fixture=r'''
 #include "combat/technique_model.hpp"
 using BOOL=int; constexpr bool TRUE=true;
 struct ModContext{}; enum HookAction{HOOK_CONTINUE,HOOK_SKIP_ORIGINAL};
-constexpr int Z2SE_HIT_SHIELD_ATTACK=123,dItemNo_IRONBALL_e=66;using fpc_ProcID=int;constexpr int fpcM_ERROR_PROCESS_ID_e=-1;
+constexpr int Z2SE_HIT_SHIELD_ATTACK=123,dItemNo_IRONBALL_e=66,dItemNo_NONE_e=255;using fpc_ProcID=int;constexpr int fpcM_ERROR_PROCESS_ID_e=-1;
 std::string stageName="A";int stageRoom=0;const char* dComIfGp_getStartStageName(){return stageName.c_str();}int dComIfGp_getStartStageRoomNo(){return stageRoom;}
-struct daPy_py_c {static constexpr int FLG3_TRANING_CUT_LARGE_TURN=1,CUT_TYPE_GUARD_ATTACK=22;static bool checkShieldGet(){return true;}};
+bool swordOwned=true;
+struct daPy_py_c {static constexpr int FLG3_TRANING_CUT_LARGE_TURN=1,CUT_TYPE_GUARD_ATTACK=22;static bool checkShieldGet(){return true;}static bool checkSwordGet(){return swordOwned;}};
 struct dSv_event_flag_c {static constexpr int F_0344=1;};
 bool active=true, inputAllowed=true, learned=true, battle=true;int life=12;
 bool dComIfGs_isEventBit(int){return learned;} int dComIfGs_getLife(){return life;}
@@ -31,9 +32,11 @@ namespace remaster::combat::stance {bool parry(void*,daAlink_c*){return parryAcc
 namespace remaster::combat::techniques {enum class Attack {Ordinary,Heavy,GuardCounter};int64_t finish_cost(int64_t);}
 float staminaAmount=100;bool exhausted=false;int charges=0;
 struct daAlink_c {
- enum {PROC_WAIT,PROC_MOVE,PROC_ATN_ACTOR_WAIT,PROC_ATN_ACTOR_MOVE,PROC_GUARD_SLIP,PROC_CUT_FINISH,PROC_OTHER,PROC_GUARD_ATTACK};
+ enum {PROC_WAIT,PROC_MOVE,PROC_ATN_ACTOR_WAIT,PROC_ATN_ACTOR_MOVE,PROC_ATN_MOVE,PROC_STEP_MOVE,PROC_WAIT_TURN,PROC_MOVE_TURN,PROC_SIDESTEP_LAND,PROC_BACK_JUMP_LAND,PROC_GUARD_SLIP,PROC_CUT_FINISH,PROC_OTHER,PROC_GUARD_ATTACK};
  int id=1;int mProcID=PROC_WAIT,mEquipItem=0x103,field_0x2fd5=3,started=-1,breaks=0,clears=0;
- float field_0x3484=5,field_0x347c=20;
+ float field_0x3484=5,field_0x347c=20,mNormalSpeed=0;
+ struct{int field_0x300a=0;}mProcVar1;
+ void setSwordModel(){mEquipItem=0x103;}
  bool wolf=false,event=false,ride=false,grab=false,equip=false,throwing=false,blockedMode=false,training=false,initSucceeds=true;
  struct Ground{bool ground=true;bool ChkGroundHit(){return ground;}} mLinkAcch;
  struct Frame{float rate=1;void setRate(float v){rate=v;}float getRate(){return rate;}}mUnderFrameCtrl[1],mUpperFrameCtrl[1];
@@ -60,7 +63,7 @@ namespace remaster {
  namespace combat::techniques {
  void reset();int64_t g_binding=-1;fpc_ProcID g_id=-1;std::string g_stage;int g_room=-1;int g_parryAge=1000;bool g_parried=false;InputState g_input;Attack g_start=Attack::Ordinary,g_attack=Attack::Ordinary;uint64_t g_serial=0;daAlink_c* g_owner=nullptr;
 '''
-functions=''.join(extract(n) for n in ['enabled','ready','finish_cost','try_action','cut_action_pre','great_spin_pre','ordinary_shield','block_received','guard_pre','guard_post','small_guard_post','cut_type_post','current_attack','attack_serial','damage_received','sample_before','reset'])
+functions=''.join(extract(n) for n in ['enabled','ready','finish_cost','try_action','cut_action_pre','great_spin_pre','ordinary_shield','block_received','guard_pre','guard_post','guard_slip_post','small_guard_post','cut_type_post','current_attack','attack_serial','damage_received','sample_before','reset'])
 checks=r'''
 }}
 int main(){
@@ -96,8 +99,11 @@ int main(){
  assert(try_action(&link,result)&&!result&&charges==2&&staminaAmount==100);
  link=daAlink_c{};result=1;guard_pre(nullptr,&args,nullptr,nullptr);assert(link.field_0x2fd5==0);
  link.mProcID=daAlink_c::PROC_GUARD_SLIP;guard_post(nullptr,&args,&result,nullptr);
- assert(staminaAmount==82&&g_input.counter==30);result=0;guard_post(nullptr,&args,&result,nullptr);assert(staminaAmount==82);
- staminaAmount=10;small_guard_post(nullptr,&args,nullptr,nullptr);assert(link.breaks==1&&staminaAmount==0&&!g_input.counter);
+ assert(staminaAmount==82&&g_input.counter==36);result=0;guard_post(nullptr,&args,&result,nullptr);assert(staminaAmount==82);
+ // Sheathed sword (dItemNo_NONE_e) auto-draws and fires Guard Counter during PROC_GUARD_SLIP recoil!
+ link.mEquipItem=dItemNo_NONE_e;g_input.pending=3;guard_slip_post(nullptr,&args,&result,nullptr);
+ assert(link.mEquipItem==0x103&&link.started==5&&link.mProcID==daAlink_c::PROC_CUT_FINISH&&staminaAmount==57);
+ staminaAmount=10;link.mProcID=daAlink_c::PROC_WAIT;small_guard_post(nullptr,&args,nullptr,nullptr);assert(link.breaks==1&&staminaAmount==0&&!g_input.counter);
  // Only a timely accepted incoming contact skips recoil and extra block cost.
  link.mProcID=daAlink_c::PROC_GUARD_ATTACK;g_parryAge=0;g_parried=false;parryAccepted=true;
  result=0;assert(guard_pre(nullptr,&args,&result,nullptr)==HOOK_SKIP_ORIGINAL&&result==1&&g_parried);
@@ -143,12 +149,20 @@ void* g_gamepad(uint32_t which){assert(which==17);return reinterpret_cast<void*>
 bool g_button(void* p,int b){assert(p==reinterpret_cast<void*>(2)&&b==9);return held;}
 PADButtonMapping* g_buttons(uint32_t,uint32_t* n){*n=1;return &mapping;}
 PADAxisMapping* g_axes(uint32_t,uint32_t* n){*n=1;return &axis;}
+bool kbState[16]{};uint32_t mouseBtns=0;
+const bool* (*g_keyboard)(int*)=nullptr;
+uint32_t (*g_mouse)(float*,float*)=nullptr;
+const bool* mock_kb(int* n){*n=16;return kbState;}
+uint32_t mock_mouse(float*,float*){return mouseBtns;}
 '''+source[start:end]+r'''
 int main(){auto s=sample();assert(s.heavy&&s.device==17&&s.focused);
  actionButton=9;assert(!sample().heavy&&!sample().available);actionButton=-1;
  mapping.nativeButton=9;assert(!sample().heavy);mapping.nativeButton=99;
  axis.nativeButton=9;assert(!sample().heavy);axis.nativeButton=-1;
- focus=false;assert(!sample().focused);id=-1;assert(sample().device==0&&!sample().heavy);}
+ focus=false;assert(!sample().focused);focus=true;id=-1;assert(sample().device==0&&!sample().heavy);
+ g_keyboard=mock_kb;g_mouse=mock_mouse;assert(sample().available&&sample().device==0xFFFFu&&!sample().heavy);
+ kbState[9]=true;assert(sample().heavy);mapping.nativeButton=9;assert(!sample().heavy);mapping.nativeButton=99;kbState[9]=false;
+ mouseBtns=2;assert(sample().heavy);mouseBtns=0;}
 ''')
 print('Combat techniques: dedicated actions, input isolation, costs, blocking, Great Spin and native mapping checks passed')
 

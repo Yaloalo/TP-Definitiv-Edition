@@ -8,5 +8,6 @@ Model& model();
 bool ready();
 void persist();
 void load();
+void unload();
 int stamina_bonus();
 }

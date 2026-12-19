@@ -23,7 +23,7 @@ bool enabled() {return is_active()&&tuning::get().removeCurrency&&tuning::get().
 Topic speaker_topic(int profile) {
     switch(profile) {
     case fpcNm_NPC_MARO_e:case fpcNm_NPC_SMARO_e:return Topic::Shield;
-    case fpcNm_NPC_CLERKA_e:case fpcNm_NPC_CLERKB_e:case fpcNm_NPC_CLERKT_e:return Topic::Armor;
+    case fpcNm_NPC_CLERKA_e:case fpcNm_NPC_CLERKB_e:return Topic::Armor;
     case fpcNm_NPC_BANS_e:return Topic::Barnes;
     case fpcNm_NPC_KKRI_e:return Topic::Coro;
     case fpcNm_NPC_SEIRA_e:case fpcNm_NPC_SHOP0_e:case fpcNm_NPC_GRM_e:return Topic::Supplies;
@@ -44,7 +44,7 @@ Topic current_topic() {
     return Topic::None;
 }
 const char* body(Topic topic) {
-    if(topic==Topic::Armor&&!daNpcF_chkEvtBit(124))return "This shop's future depends on Malo's work.\nHelp the Kakariko community restore it.\nPermanent armor becomes available afterward.";
+    if(topic==Topic::Armor&&!dComIfGs_isEventBit(0x2210))return "This shop's future depends on Malo's work.\nHelp the Kakariko community restore it.\nPermanent armor becomes available afterward.";
     switch(topic) {
     case Topic::Ward:return "Magic Armor holds a rechargeable ward.\nEach charge reduces one damaging hit.\nSafe travel and rest restore it; no rupees are spent.";
     case Topic::Shield:return "A Hylian Shield costs sixty rare rupees.\nSpeak to Malo for the permanent offer.\nRelics also unlock lasting artisan work.";
@@ -72,8 +72,14 @@ bool override_text(ModContext*,const MessageOverrideContext* info,MessageTextDat
         if(input_prompt(original)&&topic!=Topic::Prayer)topic=Topic::Support;
         if(topic==Topic::None || (!money(lower(plain))&&!payment_tag(original)))return false;
     }
-    const auto replacement=std::string(body(topic));
-    const char* choices[]={topic==Topic::Prayer?"Offer a prayer":topic==Topic::Support?"Lend a hand":topic==Topic::Challenge?"Take part":"Continue","Another time","Leave"};
+    const bool threeWayPrayer=topic==Topic::Prayer&&choice_count(original)==3;
+    const auto replacement=(topic==Topic::Prayer&&(awaits_choice(original)||choice_count(original)>=2))
+        ?std::string("Share a prayer for Hyrule; no donation is needed.")
+        :std::string(body(topic));
+    const char* choices[]={
+        topic==Topic::Prayer?"Offer a prayer":topic==Topic::Support?"Lend a hand":topic==Topic::Challenge?"Take part":"Continue",
+        threeWayPrayer?"Offer a quiet blessing":"Another time",
+        threeWayPrayer?"Another time":"Leave"};
     bool changed=false;
     if(explicitPrompt || (!money(lower(plain))&&payment_tag(original)))changed=reword(original,replacement,choices,g_text);
     else changed=unprice(original,topic==Topic::Support?"your help":topic==Topic::Prayer?"a prayer":"no fee",g_text);

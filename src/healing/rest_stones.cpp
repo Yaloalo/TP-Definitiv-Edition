@@ -8,6 +8,7 @@
 #include "healing/flask.hpp"
 #include "hud/idle_fade.hpp"
 #include "healing/wolf.hpp"
+#include "presentation/controller_ui.hpp"
 #include "core/tuning.hpp"
 #include "core/player.hpp"
 #include "core/hooks.hpp"
@@ -22,11 +23,10 @@
 #include "f_op/f_op_actor_iter.h"
 #include "m_Do/m_Do_ext.h"
 #include "m_Do/m_Do_controller_pad.h"
-#include "JSystem/JUtility/JUTFont.h"
-#include "JSystem/J2DGraph/J2DGrafContext.h"
 #include <cmath>
 #include <cstring>
 #include <fmt/format.h>
+
 namespace remaster::healing::stones {
 namespace {
 constexpr char kArchive[] = "WStoneF";
@@ -79,6 +79,7 @@ int create_stone(void* ptr) {
     self->model->setBaseScale(cXyz(0.65f,0.65f,0.65f));
     self->attention_info.flags = 0;
     fopAcM_SetMtx(self,self->model->getBaseTRMtx());
+    fopAcM_setCullSizeBox(self, -100.0f, -20.0f, -100.0f, 100.0f, 260.0f, 100.0f);
     self->ready = true;
     return cPhs_COMPLEATE_e;
 }
@@ -94,8 +95,6 @@ int draw_stone(void* ptr) {
     return 1;
 }
 bool floor_position(const cXyz& anchor, cXyz& out) {
-    // Fixed offsets keep the stone off the NPC/door/player spawn itself. Try alternatives
-    // rather than invent a placement when the nearby terrain is submerged or obstructed.
     constexpr float offsets[][2] = {{220,0},{-220,0},{0,220},{0,-220},{160,160},{-160,-160}};
     for (const auto& offset : offsets) {
         cXyz probe(anchor.x+offset[0],anchor.y+180,anchor.z+offset[1]);
@@ -115,8 +114,6 @@ bool floor_position(const cXyz& anchor, cXyz& out) {
 bool placement(const Site& site, cXyz& out) {
     if (!site.nativeSpawn) return floor_position(cXyz(site.x,site.y,site.z),out);
     auto* room = dComIfGp_roomControl_getStatusRoomDt(site.room);
-    // PLYR records are the native player's actual spawn coordinates, not Link's current
-    // position: running into this room cannot move a checkpoint to a convenient new spot.
     const auto try_spawns = [&](stage_actor_class* list, bool filterRoom) {
         if (!list || int(list->num)<=0 || int(list->num)>128) return false;
         stage_actor_data_class* entries = list->m_entries;
@@ -137,7 +134,6 @@ void retire(size_t index) {
     auto* actor = fopAcM_SearchByID(g_ids[index]);
     const bool creating = fpcM_IsCreating(g_ids[index]);
     if (!creating && !own_actor(actor,index)) { g_ids[index]=0; return; }
-    // Keep failed deletions tracked so they are retried; never delete a reused foreign ID.
     if (svc_actor->delete_actor(mod_ctx,g_ids[index])==MOD_OK) g_ids[index]=0;
 }
 void sync_stones() {
@@ -150,7 +146,7 @@ void sync_stones() {
         if (g_ids[i] || !wanted || !player::input_allowed()) continue;
         if (g_retry[i]>0) { --g_retry[i]; continue; }
         cXyz position;
-        g_retry[i]=150; // Don't repeatedly request missing terrain/resources every frame.
+        g_retry[i]=150;
         if (!placement(kSites[i],position)) continue;
         ActorSpawnParams params{};
         params.parameters=uint32_t(i)|(g_generation<<8); params.argument=-1; params.room_num=kSites[i].room;
@@ -197,11 +193,11 @@ bool safe(daAlink_c* link) {
     return enabled() && link && player::gameplay_running() && idle(link) &&
         g_timers.quiet>=resources::ticks_for_ms(tuning::get().restNoHitDelayMs) && !threat(link,3000);
 }
+const char* lr_label_l() { return presentation::controller_ui::button_label(presentation::controller_ui::GcButton::L); }
+const char* lr_label_r() { return presentation::controller_ui::button_label(presentation::controller_ui::GcButton::R); }
 void hud_post(ModContext*,void*,void*,void*) {
     if (!enabled() || !player::input_allowed() || g_prompt.empty()) return;
-    auto* font = mDoExt_getSubFont(); if (!font) font=mDoExt_getMesgFont(); if (!font) return;
     hud::draw_prompt(g_prompt);
-
 }
 }
 void damage_received() { if (enabled()) { g_timers.damage(); g_menuChannel=false; g_requested=-1; } }
@@ -237,7 +233,8 @@ void tick(daAlink_c* link) {
     if (g_nearest!=g_channelSite) { g_timers.channel=0; g_timers.latched=false; g_menuChannel=false; g_channelSite=g_nearest; }
     if (!running) { g_menuChannel=false; g_prompt.clear(); return; }
     if (g_requested>=0) { g_menuChannel=g_requested==g_nearest && safe(link); g_requested=-1; }
-    const bool held=mDoCPd_c::getHoldL(PAD_1) && mDoCPd_c::getHoldR(PAD_1);
+    // Support digital PAD_TRIGGER_L/R, analog lock threshold, AND keyboard L/R axes via player::hold_l/r().
+    const bool held = player::hold_l() && player::hold_r();
     const bool valid=g_nearest>=0 && safe(link);
     if (g_timers.rest(running,valid,held||g_menuChannel,resources::ticks_for_ms(tuning::get().restChannelMs))) {
         refill(true); g_menuChannel=false; g_timers.emergency=0;
@@ -245,9 +242,8 @@ void tick(daAlink_c* link) {
     } else if (g_nearest>=0) {
         if (!valid) { g_menuChannel=false; g_prompt="Sacred Rest Stone: stand still and stay safe"; }
         else if (g_timers.channel>0) g_prompt=fmt::format("Resting... {:.1f} s",double(g_timers.channel)/30.0);
-        else g_prompt=fmt::format("{}: hold L + R to rest",kSites[g_nearest].name);
+        else g_prompt=fmt::format("{}: hold {} + {} to rest",kSites[g_nearest].name,lr_label_l(),lr_label_r());
     } else g_prompt.clear();
-    // Optional safety net: one charge only when empty; never heals directly or refills supplies.
     const bool outside=g_stage.starts_with("F_");
     if (tuning::get().passiveFlaskRecovery && g_timers.recover(running,outside && !danger && idle(link),
         progression::model().charges==0,resources::ticks_for_ms(tuning::get().passiveFlaskDelayMs),
@@ -259,7 +255,7 @@ void tick(daAlink_c* link) {
 ModResult install() {
     const ActorProfileDesc desc = {
         .name="DFRest", .priority_group=7, .process_size=sizeof(RestStone),
-        .draw_priority=fpcDwPi_Obj_SmWStone_e, .status=fopAcStts_UNK_0x40000_e,
+        .draw_priority=fpcDwPi_Obj_SmWStone_e, .status=fopAcStts_UNK_0x40000_e | fopAcStts_CULL_e,
         .group=fopAc_ACTOR_e, .cull_type=fopAc_CULLBOX_CUSTOM_e,
         .create_function=create_stone, .delete_function=delete_stone, .execute_function=execute_stone,
         .is_delete_function=can_delete_stone, .draw_function=draw_stone,

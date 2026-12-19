@@ -8,6 +8,7 @@
 #include "d/actor/d_a_alink.h"
 #include "d/d_com_inf_game.h"
 #include "m_Do/m_Do_controller_pad.h"
+
 namespace remaster::healing::wolf {
 namespace {
 DEFINE_HOOK(&daAlink_c::procWolfSit, WolfSit);
@@ -70,7 +71,11 @@ HookAction sit_pre(ModContext*, void* args, void* result, void*) {
 }
 bool busy() { return g_owner != nullptr; }
 void interrupt(daAlink_c* link) {
-    if (link && link == g_owner) { g_owner = nullptr; g_ticks = 0; link->procWolfWaitInit(); }
+    if (link && link == g_owner) {
+        g_owner = nullptr;
+        g_ticks = 0;
+        if (link->mProcID == daAlink_c::PROC_WOLF_SIT) link->procWolfWaitInit();
+    }
 }
 void reset() {
     auto* link = daAlink_getAlinkActorClass();

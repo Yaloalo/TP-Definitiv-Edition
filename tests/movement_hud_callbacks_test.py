@@ -45,11 +45,12 @@ struct daAlink_c{
  struct {cXyz pos;struct{s16 y=0;}angle;}current;struct{s16 y=0;}shape_angle;
  int mProcID=PROC_MOVE,mGndPolySpecialCode=0,room=0;u16 mItemTrigger=0;void* mTargetedActor=nullptr;
  s16 mMoveAngle=1000,field_0x3180=0;float speedF=35,mNormalSpeed=35;
- bool wolf=false,event=false,locked=false,heavy=false,magnetic=false,input=true,attention=false,wall=false,reversed=false;
+ bool wolf=false,event=false,locked=false,heavy=false,magnetic=false,input=true,attention=false,wall=false,reversed=false,guarding=false;
  struct {bool grounded=true;bool ChkGroundHit(){return grounded;}}mLinkAcch;
  bool checkWolf(){return wolf;}bool checkEventRun(){return event;}bool checkAttentionLock(){return locked;}
  bool checkBootsOrArmorHeavy(){return heavy;}bool checkMagneBootsOn(){return magnetic;}bool checkInputOnR(){return input;}
  bool checkAttentionState(){return attention;}bool checkEndResetFlg1(int){return wall;}bool checkWolfShapeReverse(){return reversed;}
+ bool checkUpperGuardAnime(){return guarding;}
 };
 '''
 turn=(root/'src/movement/responsiveness.cpp').read_text()
@@ -195,6 +196,7 @@ void GXClearVtxDesc(){}void GXSetVtxDesc(int,int){}void GXSetVtxAttrFmt(int,int,
 void GXSetNumChans(int){}void GXSetNumTexGens(int){}void GXSetNumTevStages(int){}
 void GXSetTevOp(int,int){}void GXSetTevOrder(int,int,int,int){}void GXSetBlendMode(int,int,int,int){}
 void GXSetZMode(int,int,int){}void GXSetCullMode(int){}
+namespace remaster::hud {struct DrawContext{DrawContext(){port.setup2D();}~DrawContext(){port.setup2D();}};}
 namespace remaster::hud::damage_feedback {
 DamagePulse g_pulse;daAlink_c* g_owner=nullptr;std::string g_stage;int g_room=-1,g_life=-1;
 double seconds(){return now;}

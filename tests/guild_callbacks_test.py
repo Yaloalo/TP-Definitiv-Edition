@@ -8,7 +8,7 @@ code=r'''
 #include "resources/recharge_model.hpp"
 struct ModContext{};ModContext*mod_ctx=nullptr;
 constexpr int SLOT_15=15,dItemNo_BOW_e=0x43,dItemNo_BOMB_BAG_LV1_e=0x50;
-bool mart=true;bool daNpcF_chkEvtBit(int id){assert(id==124);return mart;}
+bool mart=true;bool dComIfGs_isEventBit(int id){assert(id==0x2210);return mart;}
 bool active=true,readySave=true,running=true,forest=false,bow=false,armor=false;int room=1,persists=0,toasts=0;std::string stage="R_SP01";uint8_t bags[3]={255,255,255};
 struct daAlink_c{}link;auto*daAlink_getAlinkActorClass(){return &link;}int fopAcM_GetRoomNo(daAlink_c*){return room;}
 const char*dComIfGp_getStartStageName(){return stage.c_str();}bool dComIfGs_isCollectCrystal(int){return forest;}bool dComIfGs_isItemFirstBit(int){return bow;}bool dComIfGs_isCollectClothes(int){return armor;}uint8_t dComIfGs_getItem(int slot,bool){return bags[slot-15];}

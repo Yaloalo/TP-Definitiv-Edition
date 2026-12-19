@@ -1,6 +1,7 @@
 #include "movement/traversal.hpp"
 
 #include "combat/stamina.hpp"
+#include "core/player.hpp"
 #include "core/tuning.hpp"
 #include "d/actor/d_a_alink.h"
 #include "services.hpp"
@@ -36,6 +37,15 @@ bool is_swim_dash(daAlink_c* link) {
 }  // namespace
 
 void tick(daAlink_c* link) {
+    if (link == nullptr || !player::gameplay_running() ||
+        link->checkEventRun() || link->checkPlayerDemoMode()) {
+        return;
+    }
+    // Once stamina reaches zero, Link is already exhausted; do not keep resetting
+    // ticksSinceSpend every frame or exhaustion can never begin recovering on tall climbs.
+    if (combat::stamina::state().current <= 0.0f) {
+        return;
+    }
     const tuning::Values& values = tuning::get();
     if (is_climb_move(link->mProcID)) {
         combat::stamina::drain(static_cast<float>(values.climbCostPerSecond) * kTickSeconds, "climb");

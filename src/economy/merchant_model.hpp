@@ -24,6 +24,6 @@ inline const Relic* relic_for_check(std::string_view check) { for (const auto& r
 inline bool owns_relic(const progression::Model& model, const Relic& relic) { return model.claimed.contains(relic.check); }
 inline bool redeemed(const progression::Model& model, const Relic& relic) { return model.claimed.contains(relic.trade); }
 inline bool can_redeem(const progression::Model& model, const Relic& relic, std::string_view stage, int room, bool ownsReward, bool pending) {
-    return model.claimed.size()<512 && stage == relic.stage && room == relic.room && owns_relic(model, relic) && !redeemed(model, relic) && !ownsReward && !pending;
+    return model.claimed.size()<progression::kMaxClaims && stage == relic.stage && room == relic.room && owns_relic(model, relic) && !redeemed(model, relic) && !ownsReward && !pending;
 }
 }

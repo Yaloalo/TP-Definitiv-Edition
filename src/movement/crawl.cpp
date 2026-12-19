@@ -10,6 +10,7 @@
 namespace remaster::movement::crawl {
 namespace {
 DEFINE_HOOK(&daAlink_c::getCrawlMoveAnmSpeed, CrawlAnimationSpeed);
+DEFINE_HOOK(&daAlink_c::getWolfLieMoveAnmSpeed, WolfCrawlAnimationSpeed);
 void speed_post(ModContext*,void* args,void* result,void*) {
     auto* link=mods::arg<daAlink_c*>(args,0);
     if (!is_active() || !tuning::get().fastCrawling || !link || !result ||
@@ -17,6 +18,17 @@ void speed_post(ModContext*,void* args,void* result,void*) {
         link->mProcID!=daAlink_c::PROC_CRAWL_MOVE) return;
     *static_cast<float*>(result)*=float(std::clamp<int64_t>(tuning::get().crawlSpeedPercent,50,250))/100;
 }
+void wolf_speed_post(ModContext*,void* args,void* result,void*) {
+    auto* link=mods::arg<daAlink_c*>(args,0);
+    if (!is_active() || !tuning::get().fastCrawling || !link || !result ||
+        !link->checkWolf() || !player::input_allowed() || link->checkEventRun() ||
+        link->mProcID!=daAlink_c::PROC_WOLF_LIE_MOVE) return;
+    *static_cast<float*>(result)*=float(std::clamp<int64_t>(tuning::get().crawlSpeedPercent,50,250))/100;
 }
-ModResult install() { return mods::hook::add_post<CrawlAnimationSpeed>(speed_post); }
+}
+ModResult install() {
+    auto r = mods::hook::add_post<CrawlAnimationSpeed>(speed_post);
+    if (r == MOD_OK) r = mods::hook::add_post<WolfCrawlAnimationSpeed>(wolf_speed_post);
+    return r;
+}
 }

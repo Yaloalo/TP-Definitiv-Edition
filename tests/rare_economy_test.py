@@ -12,8 +12,9 @@ code=r'''
 #include <set>
 #include <string>
 #include "economy/rare_model.hpp"
+#include "progression/treasure_model.hpp"
 struct ModContext{};ModContext* mod_ctx=nullptr;constexpr int MOD_OK=0,MOD_ERROR=1,COLLECT_HYLIAN_SHIELD=2,ITEM_GIVE_RESOLVE=2,ITEM_GIVE_SILENT=1;
-bool active=true,light=false,lakebed=false,mart=false,shield=false,armor=false;bool daNpcF_chkEvtBit(int id){assert(id==124);return mart;}bool is_active(){return active;}
+bool active=true,light=false,lakebed=false,mart=false,shield=false,armor=false;bool dComIfGs_isEventBit(int id){assert(id==0x2210);return mart;}bool is_active(){return active;}
 std::string stage="R_SP109";int room=3,persisted=0,gives=0;bool fail=false;
 const char* dComIfGp_getStartStageName(){return stage.c_str();}struct daAlink_c{}link;
 auto* daAlink_getAlinkActorClass(){return &link;}int fopAcM_GetRoomNo(daAlink_c*){return room;}
@@ -60,7 +61,7 @@ int main(){using namespace remaster;using namespace economy::rare;
  progression::Model old;old.claim(kCaches[0].data(),0x14);old.claim("chest:F_SP115:6",0x38);old.claim("chest:F_SP117:2",0x39);
  assert(migrate_economy(old)&&old.rareRupees==45&&old.claimed.contains("collection:bugs:3")&&old.claimed.contains("collection:poes:20"));
  assert(migrate_economy(old)&&old.rareRupees==45);
- progression::Model full;for(int i=0;i<512;++i){auto n="full:"+std::to_string(i);assert(full.claim(n.c_str(),255));}
+ progression::Model full;for(size_t i=0;i<progression::kMaxClaims;++i){auto n="full:"+std::to_string(i);assert(full.claim(n.c_str(),255));}
  auto original=progression::encode(full);assert(!migrate_economy(full)&&progression::encode(full)==original); // no repeated credit if ledger is full
  assert(!award_cache(full,kCaches[0].data())&&full.rareRupees==0);
 }

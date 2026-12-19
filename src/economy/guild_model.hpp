@@ -17,7 +17,7 @@ inline constexpr std::array<Recipe,8> kRecipes={{
     {"honor:hyrule-keeper","Hyrule Keeper: 80 craft relics + 20 runes", "R_SP160",0,{80,20,0},0,0,nullptr,256,64|128}
 }};
 inline bool eligible(const progression::Model& m,const Recipe& r) {
-    if(m.claimed.size()>=512 || m.claimed.contains(r.check) || (m.equipmentUpgrades&r.benefit) ||
+    if(m.claimed.size()>=progression::kMaxClaims || m.claimed.contains(r.check) || (m.equipmentUpgrades&r.benefit) ||
         (m.equipmentUpgrades&r.prerequisites)!=r.prerequisites || (r.honor&&(m.honors&r.honor)) || (m.honors&r.priorHonors)!=r.priorHonors || (r.artifact&&!m.claimed.contains(r.artifact)))return false;
     for(size_t i=0;i<r.cost.size();++i)if(m.relics[i]<r.cost[i])return false;
     return true;

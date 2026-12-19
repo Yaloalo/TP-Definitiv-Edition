@@ -3,6 +3,7 @@
 // feature switches and sensitivities are owned by Definitive Edition.
 #include "input/mouse_controls.hpp"
 #include <algorithm>
+#include <cmath>
 #include "core/tuning.hpp"
 #include "core/player.hpp"
 #include "d/actor/d_a_alink.h"
@@ -21,6 +22,7 @@ struct Backend {
     uint32_t (*read)(float*, float*) = nullptr;
     bool (*show)() = nullptr;
     bool (*hide)() = nullptr;
+    bool (*menuPointerActive)() = nullptr;
 } g_backend;
 
 DEFINE_HOOK_SYMBOL("dusk::mouse::read", void(), MouseRead);
@@ -37,7 +39,8 @@ bool g_aimUsed = false, g_cameraUsed = false;
 
 bool input_allowed() {
     bool visible = true;
-    return is_active() && player::gameplay_running() &&
+    const bool menuPointer = g_backend.menuPointerActive && g_backend.menuPointerActive();
+    return is_active() && player::gameplay_running() && !menuPointer &&
         svc_ui->is_any_document_visible(mod_ctx, &visible) == MOD_OK && !visible;
 }
 
@@ -45,19 +48,20 @@ HookAction read_before(ModContext*, void*, void*, void*) {
     if (!is_active()) return HOOK_CONTINUE;
     g_dx = g_dy = 0;
     g_aimUsed = g_cameraUsed = false;
-    auto* window = g_backend.window();
+    auto* window = g_backend.window ? g_backend.window() : nullptr;
     const bool want = window && input_allowed() && (g_backend.flags(window) & kInputFocus) &&
         (tuning::get().mouseCamera || (tuning::get().mouseAim && dCamera_c::isAimActive()));
     if (!want) {
         reset();
-        return HOOK_SKIP_ORIGINAL;
+        // Let Dusklight's native mouse/cursor auto-hide and menu pointer run undisturbed.
+        return HOOK_CONTINUE;
     }
     const bool wasCaptured = g_backend.relative(window);
     if (!wasCaptured) {
         g_backend.grab(window, true);
         g_backend.setRelative(window, true);
     }
-    if (!g_backend.relative(window)) return HOOK_SKIP_ORIGINAL;
+    if (!g_backend.relative(window)) return HOOK_CONTINUE;
     g_ownedWindow = window;
     g_backend.hide();
     g_backend.read(&g_dx, &g_dy);
@@ -66,12 +70,10 @@ HookAction read_before(ModContext*, void*, void*, void*) {
 }
 
 HookAction camera_before(ModContext*, void* args, void* result, void*) {
-    if (!is_active()) return HOOK_CONTINUE;
+    if (!is_active() || !tuning::get().mouseCamera) return HOOK_CONTINUE;
     auto* camera = mods::arg<dCamera_c*>(args, 0);
-    if (!camera || !input_allowed() || !tuning::get().mouseCamera || camera->mCamStyle == 70) {
-        if (camera) camera->mCamParam.mManualMode = 0;
-        *static_cast<bool*>(result) = false;
-        return HOOK_SKIP_ORIGINAL;
+    if (!camera || !input_allowed() || camera->mCamStyle == 70) {
+        return HOOK_CONTINUE;
     }
     if (camera->mGear == 1) camera->mGear = 0;
     auto& params = camera->mCamParam;
@@ -110,6 +112,7 @@ HookAction camera_before(ModContext*, void* args, void* result, void*) {
 
 void aim_after(ModContext*, void* args, void* result, void*) {
     if (!input_allowed() || !tuning::get().mouseAim || g_aimUsed || !result || !*static_cast<BOOL*>(result)) return;
+    if (g_dx == 0.0f && g_dy == 0.0f) return;
     auto* link = mods::arg<daAlink_c*>(args, 0);
     if (!link || !link->mpHIO || !link->checkAimInputContext()) return;
     float factor = kPixelRadians * static_cast<float>(tuning::get().mouseAimSensitivityPercent) / 100.0f;
@@ -169,6 +172,7 @@ ModResult install() {
     if (r == MOD_OK) r = resolve("SDL_GetRelativeMouseState", g_backend.read);
     if (r == MOD_OK) r = resolve("SDL_ShowCursor", g_backend.show);
     if (r == MOD_OK) r = resolve("SDL_HideCursor", g_backend.hide);
+    if (r == MOD_OK) r = resolve("dusk::menu_pointer::active", g_backend.menuPointerActive);
     if (r == MOD_OK) r = mods::hook::add_pre<MouseRead>(read_before);
     if (r == MOD_OK) r = mods::hook::add_pre<FreeCamera>(camera_before);
     if (r == MOD_OK) r = mods::hook::add_post<AimAngles>(aim_after);

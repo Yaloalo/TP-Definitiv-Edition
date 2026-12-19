@@ -5,6 +5,7 @@
 
 #include "combat/stamina.hpp"
 #include "core/hooks.hpp"
+#include "core/player.hpp"
 #include "core/tuning.hpp"
 #include "d/actor/d_a_alink.h"
 #include "d/d_com_inf_game.h"
@@ -48,13 +49,19 @@ bool stamina_allows_sprint() {
     return !st.exhausted && st.current > 0.0f;
 }
 
+bool sprint_proc(u16 proc) {
+    return proc == daAlink_c::PROC_MOVE ||
+           proc == daAlink_c::PROC_STEP_MOVE ||
+           proc == daAlink_c::PROC_MOVE_TURN;
+}
+
 HookAction on_proc_move_init_pre(ModContext*, void* args, void*, void*) {
     auto* link = mods::arg<daAlink_c*>(args, 0);
     if (!enabled() || g_running || link == nullptr || link->mProcID != daAlink_c::PROC_FRONT_ROLL) {
         return HOOK_CONTINUE;
     }
     if (mDoCPd_c::getHoldA(PAD_1) != 0 && !link->checkEventRun() && !link->checkBootsOrArmorHeavy() &&
-        stamina_allows_sprint()) {
+        !link->checkNoResetFlg0(daAlink_c::FLG0_WATER_IN_MOVE) && stamina_allows_sprint()) {
         if (link->mEquipItem != 0xFF) {
             link->allUnequip(0);
         }
@@ -70,8 +77,11 @@ HookAction on_set_double_anime_pre(ModContext*, void* args, void*, void*) {
         return HOOK_CONTINUE;
     }
     auto* link = mods::arg<daAlink_c*>(args, 0);
+    if (link == nullptr || link->checkUpperGuardAnime() || link->checkBootsOrArmorHeavy()) {
+        return HOOK_CONTINUE;
+    }
     auto& anmB = mods::arg_ref<daAlink_c::daAlink_ANM>(args, 5);
-    if (link != nullptr && anmB == daAlink_c::ANM_RUN) {
+    if (anmB == daAlink_c::ANM_RUN) {
         mods::arg_ref<f32>(args, 3) = kSprintAnimRate * speed_scale();
         anmB = daAlink_c::ANM_RUN_B;
         link->mNormalSpeed = kSprintNormalSpeed * speed_scale();
@@ -83,18 +93,18 @@ HookAction on_set_double_anime_pre(ModContext*, void* args, void*, void*) {
 // act, and procCutJumpInit is charged as a technique.
 HookAction on_check_normal_action_pre(ModContext*, void* args, void* retval, void*) {
     auto* link = mods::arg<daAlink_c*>(args, 0);
-    if (!g_running || link == nullptr || !link->swordSwingTrigger()) {
+    if (!g_running || link == nullptr || daAlink_c::checkNotBattleStage() || !link->swordSwingTrigger()) {
         return HOOK_CONTINUE;
     }
     const u8 equipSword = dComIfGs_getSelectEquipSword();
-    if (equipSword == 0xFF) {
+    if (equipSword == 0xFF || !daPy_py_c::checkSwordGet()) {
         return HOOK_CONTINUE;
     }
     if (!link->checkSwordEquipAnime()) {
         link->seStartSwordCut(daPy_py_c::checkWoodSwordEquip() ? Z2SE_AL_ITEM_TAKEOUT_FAST : Z2SE_AL_SWORD_PULLOUT);
     }
-    link->mEquipItem = 0x103;  // sword
-    link->setItemModel();
+    link->deleteEquipItem(FALSE, TRUE);
+    link->setSwordModel();
     link->procCutJumpInit(FALSE);
     g_running = false;
     if (retval != nullptr) {
@@ -135,8 +145,10 @@ HookAction on_wolf_movement_pre(ModContext*, void* args, void*, void*) {
     auto* link = mods::arg<daAlink_c*>(args, 0);
     if (!wolf_sprint_requested(link)) {
         if (link != nullptr && g_wolfSprintOwner == link) {
-            // The dash initializer sets this limit only once; undo our override on release.
-            if (link->mProcID == daAlink_c::PROC_WOLF_DASH && link->mpHIO != nullptr) {
+            // Undo our dash speed override on release in both PROC_WOLF_DASH and PROC_WOLF_MOVE dash mode.
+            if (link->mpHIO != nullptr &&
+                (link->mProcID == daAlink_c::PROC_WOLF_DASH ||
+                 (link->mProcID == daAlink_c::PROC_WOLF_MOVE && link->checkWolfDashMode()))) {
                 link->mMaxSpeed = wolf_dash_speed(link);
             }
             g_wolfSprintOwner = nullptr;
@@ -185,6 +197,13 @@ void on_wolf_jump_post(ModContext*, void* args, void* retval, void*) {
 
 }  // namespace
 
+void reset() {
+    g_running = false;
+    g_wolfSprintOwner = nullptr;
+    g_wolfSprintThisTick = false;
+    g_wolfJumps.clear();
+}
+
 ModResult install() {
     ModResult r = mods::hook::add_pre<LinkProcMoveInit>(on_proc_move_init_pre);
     if (r == MOD_OK) r = mods::hook::add_pre<LinkSetDoubleAnime>(on_set_double_anime_pre);
@@ -197,12 +216,19 @@ ModResult install() {
 }
 
 void tick(daAlink_c* link) {
+    if (link == nullptr || !player::gameplay_running()) {
+        g_wolfSprintThisTick = false;
+        return;
+    }
     const tuning::Values& values = tuning::get();
     const float drain = static_cast<float>(values.sprintCostPerSecond) * kTickSeconds * progression::treasures::sprint_cost_scale();
 
     if (g_running) {
         const bool stop = !enabled() || mDoCPd_c::getHoldA(PAD_1) == 0 || link->checkEventRun() ||
-                          link->mProcID != daAlink_c::PROC_MOVE || !stamina_allows_sprint();
+                          !sprint_proc(link->mProcID) || link->checkUpperGuardAnime() ||
+                          link->checkBootsOrArmorHeavy() ||
+                          link->checkNoResetFlg0(daAlink_c::FLG0_WATER_IN_MOVE) ||
+                          !stamina_allows_sprint();
         if (stop) {
             g_running = false;
         } else {

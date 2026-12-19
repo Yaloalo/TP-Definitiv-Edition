@@ -10,26 +10,29 @@
 // call into the host. Stamina amounts are in points; a full bar is staminaMax points.
 namespace remaster::tuning {
 
+enum class Group : uint8_t {
+    Combat,
+    Movement,
+    PacingAndCamera,
+    HealingAndEconomy,
+    HudAndPresentation,
+    Debug,
+};
+
 struct Values {
     // --- Damage ---
-    // Damage Link takes, in percent of vanilla, before the difficulty curve is applied.
     int64_t enemyDamagePercent = 200;
-    // Length of Link's invincibility after a normal hit, in percent of vanilla. Knockdowns keep
-    // the full duration so Link can get up safely.
     int64_t postHitInvincibilityPercent = 40;
-    // Scale damage by area/progress (see difficulty.cpp). Off = flat enemyDamagePercent.
     bool difficultyCurve = true;
 
     // --- Stamina ---
     bool staminaEnabled = true;
     int64_t staminaMax = 100;
     int64_t staminaRegenPerSecond = 40;
-    // Pause after spending stamina before it starts to regenerate.
     int64_t staminaRegenDelayMs = 600;
-    // After running dry, actions stay locked until the bar refills to this percentage.
     int64_t exhaustionRecoverPercent = 30;
     int64_t costRoll = 20;
-    int64_t costSidestep = 15;  // also backflip
+    int64_t costSidestep = 15;  // also backflip & wolf dodge
     int64_t costSwing = 12;
     int64_t costSpin = 30;
     int64_t costTechnique = 25;  // jump attack, helm splitter, back slice, ending blow
@@ -50,7 +53,7 @@ struct Values {
     int64_t crawlSpeedPercent = 175;
     bool horseHandling = true;
     int64_t horseTurnSpeedPercent = 150, horseAccelerationPercent = 140, horseBrakingPercent = 150;
-    int64_t hudPromptScalePercent = 75;
+    int64_t hudPromptScalePercent = 100;
     bool idleHudFade = true;
     int64_t hudIdleDelayMs = 5000, hudFadeDurationMs = 800, hudIdleOpacityPercent = 0;
     bool damageFeedback = true;
@@ -72,7 +75,6 @@ struct Values {
     int64_t mouseCameraSensitivityPercent = 100;
 
     // --- Dodge ---
-    // Invincibility window at the start of a roll / sidestep / backflip, in 30 Hz game ticks.
     int64_t dodgeInvincibilityTicks = 8;
 
     // --- Combat depth ---
@@ -126,7 +128,9 @@ const Values& get();
 // Registers the config vars. Call once from mod_initialize.
 ModResult register_vars();
 
-// Adds the controls for all tuning values to a UI pane.
+// Adds all controls (or a specific category group) to a UI pane.
 ModResult build_controls(UiElementHandle pane);
+ModResult build_group_controls(UiElementHandle pane, Group group);
+ModResult build_quick_toggles(UiElementHandle pane);
 
 }  // namespace remaster::tuning

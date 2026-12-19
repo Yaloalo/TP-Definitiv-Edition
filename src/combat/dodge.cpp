@@ -14,13 +14,17 @@ DEFINE_HOOK(&daAlink_c::setCollision, LinkSetCollision);
 
 u16 g_lastProc = 0xFFFF;
 int g_procTicks = 0;
+float g_lastFrame = -1.0f;
 
 bool is_dodge(u16 proc) {
     switch (proc) {
     case daAlink_c::PROC_FRONT_ROLL:
     case daAlink_c::PROC_SIDE_ROLL:
+    case daAlink_c::PROC_TURN_MOVE:
     case daAlink_c::PROC_SIDESTEP:
     case daAlink_c::PROC_BACK_JUMP:
+    case daAlink_c::PROC_WOLF_SIDESTEP:
+    case daAlink_c::PROC_WOLF_BACKJUMP:
         return true;
     default:
         return false;
@@ -28,11 +32,13 @@ bool is_dodge(u16 proc) {
 }
 
 bool in_window(const daAlink_c* link) {
-    if (!is_active() || link->checkWolf() || !is_dodge(link->mProcID)) {
+    if (!is_active() || link == nullptr || !is_dodge(link->mProcID)) {
         return false;
     }
-    // The proc may have started during this execute, before tick() has seen it.
-    const int ticks = link->mProcID == g_lastProc ? g_procTicks : 0;
+    // Detect either a fresh proc transition or a chained same-proc roll restarting frame 0.
+    const float frame = link->mUnderFrameCtrl[0].getFrame();
+    const bool restarted = link->mProcID != g_lastProc || (g_lastFrame >= 0.0f && frame + 0.01f < g_lastFrame);
+    const int ticks = restarted ? 0 : g_procTicks;
     return ticks < tuning::get().dodgeInvincibilityTicks;
 }
 
@@ -52,8 +58,14 @@ void on_set_collision_post(ModContext*, void* args, void*, void*) {
 
 }  // namespace
 
+void reset() {
+    g_lastProc = 0xFFFF;
+    g_procTicks = 0;
+    g_lastFrame = -1.0f;
+}
+
 void before_damage_check(daAlink_c* link) {
-    if (link != nullptr && (link->mProcID == g_lastProc && in_window(link))) {
+    if (link != nullptr && in_window(link)) {
         for (dCcD_Cyl& cyl : link->mTgCyls) {
             cyl.ResetTgHit();
         }
@@ -65,12 +77,15 @@ ModResult install() {
 }
 
 void tick(daAlink_c* link) {
-    if (link->mProcID != g_lastProc) {
+    if (link == nullptr) return;
+    const float frame = link->mUnderFrameCtrl[0].getFrame();
+    if (link->mProcID != g_lastProc || (g_lastFrame >= 0.0f && frame + 0.01f < g_lastFrame)) {
         g_lastProc = link->mProcID;
         g_procTicks = 0;
     } else if (g_procTicks < 0x7FFF) {
         ++g_procTicks;
     }
+    g_lastFrame = frame;
 }
 
 }  // namespace remaster::combat::dodge

@@ -19,8 +19,10 @@ bool removable(uint8_t item) {
         (tuning::get().removeConsumableDrops&&resources::ammo_pickup(item));
 }
 bool persistent(std::string_view name) {
-    return (name.starts_with("chest:")||name.starts_with("freestanding:"))&&
-        !name.ends_with(":255")&&!name.ends_with(":-1");
+    if (name.starts_with("chest:")) {
+        return !name.ends_with(":255") && !name.ends_with(":-1");
+    }
+    return persistent_freestanding_check(name);
 }
 void give(ModContext*,const ItemGiveInfo* info,void*) {
     if(!info || !info->check_name || !ensure())return;

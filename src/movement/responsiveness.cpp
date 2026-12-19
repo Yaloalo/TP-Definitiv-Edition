@@ -37,7 +37,8 @@ void turn_after(void* args,bool wolf) {
     if (wolf && link->checkEndResetFlg1(daPy_py_c::ERFLG1_UNK_200000)) return; // native wall correction
     const s16 target=link->mMoveAngle;
     const s16 shapeTarget=wolf && link->checkWolfShapeReverse()?s16(target+0x8000):target;
-    if (tuning::get().quickPivots && angle_distance(target,link->current.angle.y)>(wolf?0x7000:0x6000) &&
+    if (tuning::get().quickPivots && (!wolf ? !link->checkUpperGuardAnime() : true) &&
+        angle_distance(target,link->current.angle.y)>(wolf?0x7000:0x6000) &&
         (!wolf || std::abs(int(link->field_0x3180))<0x5000)) {
         link->current.angle.y=target; link->shape_angle.y=shapeTarget;
         link->speedF*=0.5f; link->mNormalSpeed*=0.5f;

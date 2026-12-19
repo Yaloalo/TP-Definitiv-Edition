@@ -1,6 +1,7 @@
 // Ported from Dawnlight, src/enemy_slow_motion/rat.cpp
 // Source commit: 9bb214d47617c9bc295d22facf36c35d17661e5a.
 // Adapted to the Definitive Overhaul game mode, shared hooks and tuning.
+#include "core/hooks.hpp"
 #include "profile.hpp"
 #include "timing.hpp"
 #include "SSystem/SComponent/c_lib.h"
@@ -9,7 +10,7 @@
 
 namespace remaster::combat::enemies {
 namespace {
-DEFINE_HOOK(static_cast<void (*)(s16*, s16, s16, s16)>(&cLib_addCalcAngleS2), TurnHook);
+using TurnHook = remaster::hooks::Shared3;
 
 bool eligible(fopAc_ac_c* base) {
     const auto& actor = *static_cast<e_ms_class*>(base);

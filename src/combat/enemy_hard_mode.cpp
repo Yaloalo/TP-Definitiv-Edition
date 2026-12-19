@@ -4,6 +4,7 @@
 #include "enemy_hard_mode.hpp"
 #include "core/hooks.hpp"
 #include "combat/stance.hpp"
+#include "combat/techniques.hpp"
 
 #include "core/tuning.hpp"
 #include "core/player.hpp"
@@ -108,7 +109,8 @@ CadenceClock& cadence_clock_for(fopAc_ac_c* actor) {
 
 bool is_normal_combo_finisher(const daAlink_c* link, dCcD_GObjInf* collider) {
     if (link == nullptr || collider == nullptr || link->mProcID != daAlink_c::PROC_CUT_FINISH ||
-        collider->GetAtSpl() != dCcG_At_Spl_UNK_1)
+        collider->GetAtSpl() != dCcG_At_Spl_UNK_1 ||
+        techniques::current_attack(link) != techniques::Attack::Ordinary)
     {
         return false;
     }

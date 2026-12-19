@@ -7,6 +7,8 @@
 #include <vector>
 
 namespace remaster::progression {
+inline constexpr size_t kMaxClaims = 1024;
+
 // Engine-independent rules; save slots hold progress and spent charges, never config values.
 struct Model {
     uint32_t flaskShards = 0, staminaFragments = 0, bosses = 0, charges = 3;
@@ -52,7 +54,7 @@ struct Model {
     int stamina_bonus() const { return growthReady ? int(staminaPoints*20) : std::min<uint32_t>(100, (staminaFragments / 4) * 2); }
     bool claim(const char* name, uint8_t item) {
         // Unattributed drops and repeated minigames cannot become farmable upgrades.
-        if (!name || !*name || std::char_traits<char>::length(name) > 256 || claimed.size() >= 512) return false;
+        if (!name || !*name || std::char_traits<char>::length(name) > 256 || claimed.size() >= kMaxClaims) return false;
         if (!claimed.insert(name).second) return false;
         if (item == 0x13) flaskShards = std::min<uint32_t>(48, flaskShards + 1);
         if (item == 0x14) {
@@ -90,7 +92,7 @@ inline bool decode(const std::vector<uint8_t>& in, Model& out) {
     Model m;
     m.flaskShards = get(); m.staminaFragments = get(); m.bosses = get(); m.charges = get(); m.bottleSlot = get();
     uint32_t n = get();
-    if (!valid || n > 512 || m.flaskShards > 48 || m.staminaFragments > 200 || m.bosses > 9 || m.charges > 12 ||
+    if (!valid || n > kMaxClaims || m.flaskShards > 48 || m.staminaFragments > 200 || m.bosses > 9 || m.charges > 12 ||
         (m.bottleSlot != 255 && (m.bottleSlot < 11 || m.bottleSlot > 14))) return false;
     for (uint32_t i = 0; i < n; ++i) {
         uint32_t len = get();

@@ -67,7 +67,7 @@ int main(){using namespace remaster;using namespace progression::collections;
  info={"bug:192junk"};assert(!resolve(&info,&out));info={"bug:191"};assert(!resolve(&info,&out));info={"bug:192"};assert(resolve(&info,&out)&&out.item==progression::treasures::kGildedThread);
  // Legacy hand-ins migrate once; full ledger failure does not partially mutate native hand-ins.
  progression::state={};nativeFlags={0x191,0x192};assert(ensure()&&progression::state.growthFragments==0&&progression::state.relics[2]==2);assert(ensure()&&progression::state.relics[2]==2);
- progression::state={};progression::state.migrate_growth(15);for(int i=0;i<512;++i){auto n="full:"+std::to_string(i);progression::state.claim(n.c_str(),255);}before=progression::encode(progression::state);
+ progression::state={};progression::state.migrate_growth(15);for(size_t i=0;i<progression::kMaxClaims;++i){auto n="full:"+std::to_string(i);progression::state.claim(n.c_str(),255);}before=progression::encode(progression::state);
  assert(!ensure()&&!present_bugs()&&!claim_rewards(false)&&progression::encode(progression::state)==before);assert(resolve(&info,&out));
  active=false;assert(!resolve(&info,&out));assert(!rewards_available(true));
  info={kBugs[0].check};assert(resolve(&info,&out)&&out.item==255);active=true;tuning::cfg.merchantRewards=false;assert(resolve(&info,&out)&&out.item==255);

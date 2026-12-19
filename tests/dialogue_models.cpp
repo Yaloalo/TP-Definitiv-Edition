@@ -27,5 +27,6 @@ int main() {
     std::vector<NativeMessage> messagesFound;assert(messages(bmg,messagesFound)&&messagesFound.size()==2&&messagesFound[0].id==6402&&messagesFound[1].id==8002);
     for(size_t i=0;i<bmg.size();++i){auto prefix=bmg;prefix.resize(i);assert(!messages(prefix,messagesFound));}
     auto bad=bmg;be(bad,48,0xffffffff);assert(!messages(bad,messagesFound));bad=bmg;be(bad,36,4);assert(!messages(bad,messagesFound));bad=bmg;be(bad,42,19,2);assert(!messages(bad,messagesFound));
+    assert(awaits_choice(input)&&choice_count(input)==2&&!awaits_choice(rules)&&choice_count(rules)==3);
     std::cout<<"Native dialogue codec: complete controls/choices, intact rules/score tags, price phrases and bounded BMG parsing passed\n";
 }

@@ -15,6 +15,8 @@ uint64_t (*g_flags)(void*) = nullptr;
 PADButtonMapping* (*g_buttons)(uint32_t, uint32_t*) = nullptr;
 PADAxisMapping* (*g_axes)(uint32_t, uint32_t*) = nullptr;
 int (*g_actionButton)(dusk::ActionBinds, uint32_t) = nullptr;
+const bool* (*g_keyboard)(int*) = nullptr;
+uint32_t (*g_mouse)(float*, float*) = nullptr;
 template<class Fn> ModResult resolve(const char* name, Fn& fn) {
     void* address = nullptr;
     const auto result = svc_hook->resolve(mod_ctx, name, &address, nullptr);
@@ -27,7 +29,35 @@ Sample sample() {
     auto* window = g_window();
     out.focused = window && (g_flags(window) & 0x200) != 0; // SDL_WINDOW_INPUT_FOCUS
     const auto id = g_instance(0);
-    if (id <= 0) return out;
+    if (id <= 0) {
+        if (!g_keyboard && !g_mouse) return out;
+        // Keyboard + mouse fallback when no SDL gamepad is assigned to Player 1:
+        // SDL_SCANCODE_F = 9 (if unbound in PAD/action mappings) or Middle Mouse (SDL_BUTTON_MMASK = 2).
+        constexpr int kKeyboardHeavyScancode = 9;
+        bool fConflict = false;
+        for (int action = 0; action < 6; ++action) {
+            if (g_actionButton(static_cast<dusk::ActionBinds>(action), 0) == kKeyboardHeavyScancode) {
+                fConflict = true;
+            }
+        }
+        uint32_t count = 0;
+        auto* buttons = g_buttons(0, &count);
+        for (uint32_t i = 0; buttons && i < count; ++i) {
+            if (buttons[i].nativeButton == static_cast<uint32_t>(kKeyboardHeavyScancode)) fConflict = true;
+        }
+        auto* axes = g_axes(0, &count);
+        for (uint32_t i = 0; axes && i < count; ++i) {
+            if (axes[i].nativeButton == kKeyboardHeavyScancode) fConflict = true;
+        }
+        int numKeys = 0;
+        const bool* keys = g_keyboard ? g_keyboard(&numKeys) : nullptr;
+        const bool keyHeld = !fConflict && keys && numKeys > kKeyboardHeavyScancode && keys[kKeyboardHeavyScancode];
+        const bool mouseHeld = g_mouse && (g_mouse(nullptr, nullptr) & 2u) != 0;
+        out.device = 0xFFFFu;
+        out.available = true;
+        out.heavy = keyHeld || mouseHeld;
+        return out;
+    }
     auto* pad = g_gamepad(static_cast<uint32_t>(id));
     if (!pad) return out;
     out.device = static_cast<uint32_t>(id);
@@ -58,6 +88,8 @@ ModResult install() {
     if (r == MOD_OK) r = resolve("PADGetButtonMappings", g_buttons);
     if (r == MOD_OK) r = resolve("PADGetAxisMappings", g_axes);
     if (r == MOD_OK) r = resolve("dusk::getActionBindButton", g_actionButton);
+    if (r == MOD_OK) r = resolve("SDL_GetKeyboardState", g_keyboard);
+    if (r == MOD_OK) r = resolve("SDL_GetMouseState", g_mouse);
     return r;
 }
 }

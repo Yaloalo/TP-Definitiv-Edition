@@ -1,8 +1,11 @@
 #include "core/hooks.hpp"
 // Ported from twilight-compass, src/compass.cpp.
 #include "services.hpp"
+#include "core/player.hpp"
 #include "core/tuning.hpp"
+#include "hud/draw_context.hpp"
 #include "hud/idle_fade.hpp"
+#include "hud/style.hpp"
 #include "compass.hpp"
 
 #include <algorithm>
@@ -20,6 +23,7 @@
 #include "d/d_meter2.h"
 #include "d/d_meter_map.h"
 #include "d/d_meter2_info.h"
+#include "d/d_msg_object.h"
 #include "d/d_s_play.h"
 #include "d/d_tresure.h"
 #include "presentation/compass_locations.hpp"
@@ -83,15 +87,9 @@ static u8 alphaMul(u8 alpha, f32 multiplier) {
 }
 
 static void drawText(const char* text, f32 x, f32 y, f32 w, f32 h, JUtility::TColor color) {
-    JUTFont* font = mDoExt_getSubFont();
-    if (!font) font = mDoExt_getMesgFont();
+    JUTFont* font = remaster::hud::ui_font();
     if (!font) return;
-    font->setGX();
-    font->setCharColor(JUtility::TColor(0, 0, 0, color.a / 2));
-    font->drawString_scale(x + 1.0f, y + 1.0f, w, h, text, true);
-    font->setCharColor(color);
-    font->drawString_scale(x, y, w, h, text, true);
-    if (auto* port = dComIfGp_getCurrentGrafPort()) port->setup2D();
+    remaster::hud::draw_text(font, x, y, w, h, text, color, true);
 }
 
 static const MapEntry* currentMapEntry(const char* stageName, int roomNo, const char** regionOut) {
@@ -176,15 +174,17 @@ static f32 edgeVisibility(f32 x, f32 centerX, f32 halfWidth) {
 }
 
 static void drawCompass() {
-    if (!s_state.valid) return;
+    if (!s_state.valid || (!g_compassEnabled && !g_showLocationName)) return;
 
+    remaster::hud::DrawContext context;
+    const f32 screenCenterX = (mDoGph_gInf_c::getSafeMinXF() + mDoGph_gInf_c::getSafeMaxXF()) * 0.5f;
     const f32 scale = std::clamp(static_cast<f32>(g_compassScale) / 100.0f, 0.5f, 2.0f);
     const f32 width = std::max(200.0f, static_cast<f32>(g_compassWidth)) * scale;
     const f32 height = std::max(16.0f, static_cast<f32>(g_compassHeight)) * scale;
-    const f32 centerX = mDoGph_gInf_c::getWidthF() * 0.5f + static_cast<f32>(g_compassX);
+    const f32 centerX = screenCenterX + static_cast<f32>(g_compassX);
     const f32 y = static_cast<f32>(g_compassY);
     const f32 half = width * 0.5f;
-    const f32 hudAlpha=remaster::hud::idle_fade::opacity();
+    const f32 hudAlpha = remaster::hud::idle_fade::opacity();
     const u8 alpha = static_cast<u8>(std::clamp<int64_t>(g_compassOpacity, 0, 100) * 2.55f * hudAlpha);
     const u8 backgroundAlpha = static_cast<u8>(std::clamp<int64_t>(g_backgroundOpacity, 0, 100) * 2.55f * hudAlpha);
     const u8 locationNameAlpha = static_cast<u8>(std::clamp<int64_t>(g_locationNameOpacity, 0, 100) * 2.55f * hudAlpha);
@@ -411,60 +411,60 @@ static void drawCompass() {
         }
     }
 
+        // Standalone center pointer, with no stem.
+        const f32 pointerWidth = 8.0f * scale;
+        const f32 pointerTop = y - 1.0f * scale;
+        const f32 pointerHeadBottom = pointerTop + 6.0f * scale;
+        auto* pointerPort = dComIfGp_getCurrentGrafPort();
+        if (pointerPort && alpha > 0) {
+            pointerPort->setup2D();
+            GXClearVtxDesc();
+            GXSetVtxDesc(GX_VA_POS, GX_DIRECT);
+            GXSetVtxDesc(GX_VA_CLR0, GX_DIRECT);
+            GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XYZ, GX_F32, 0);
+            GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_CLR0, GX_CLR_RGBA, GX_RGBA8, 0);
+            GXSetNumChans(1);
+            GXSetNumTexGens(0);
+            GXSetNumTevStages(1);
+            GXSetTevOp(GX_TEVSTAGE0, GX_PASSCLR);
+            GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD_NULL, GX_TEXMAP_NULL, GX_COLOR0A0);
+            GXSetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_NOOP);
+            GXSetZMode(GX_FALSE, GX_ALWAYS, GX_FALSE);
+            GXSetCullMode(GX_CULL_NONE);
+
+            GXBegin(GX_TRIANGLES, GX_VTXFMT0, 3);
+            GXPosition3f32(centerX - pointerWidth * 0.5f, pointerTop, 0.0f);
+            GXColor4u8(255, 245, 190, alpha);
+            GXPosition3f32(centerX + pointerWidth * 0.5f, pointerTop, 0.0f);
+            GXColor4u8(255, 245, 190, alpha);
+            GXPosition3f32(centerX, pointerHeadBottom, 0.0f);
+            GXColor4u8(255, 245, 190, alpha);
+            GXEnd();
+            pointerPort->setup2D();
+        }
     }
 
-    if (g_showLocationName) {
+    if (g_showLocationName && locationNameAlpha > 0) {
         const char* location = currentLocationName();
         if (location != nullptr && location[0] != '\0') {
             const f32 locationScale = std::clamp(static_cast<f32>(g_locationSize) / 100.0f, 0.5f, 2.0f) * scale;
             const f32 locationY = static_cast<f32>(g_locationY);
-            const f32 textW = 12.0f * locationScale;
-            const f32 textH = 12.0f * locationScale;
-            const f32 approxWidth = static_cast<f32>(std::strlen(location)) * 7.0f * locationScale;
-            const f32 locationAnchor = mDoGph_gInf_c::getWidthF() * 0.5f + static_cast<f32>(g_locationX);
-            f32 locationX = locationAnchor - approxWidth * 0.5f;
+            const f32 textW = 13.0f * locationScale;
+            const f32 textH = 15.0f * locationScale;
+            JUTFont* font = remaster::hud::ui_font();
+            const f32 measuredWidth = font ? remaster::hud::measure_text(font, location, textW)
+                                           : static_cast<f32>(std::strlen(location)) * 7.5f * locationScale;
+            const f32 locationAnchor = screenCenterX + static_cast<f32>(g_locationX);
+            f32 locationX = locationAnchor - measuredWidth * 0.5f;
             if (g_locationAlignment <= 0) {
                 locationX = locationAnchor;
             } else if (g_locationAlignment >= 2) {
-                locationX = locationAnchor - approxWidth;
+                locationX = locationAnchor - measuredWidth;
             }
             drawText(location, locationX, locationY,
                      textW, textH, JUtility::TColor(245, 235, 205, locationNameAlpha));
         }
     }
-
-    // Standalone center pointer, with no stem.
-    const JUtility::TColor pointerColor(255, 245, 190, alpha);
-    const f32 pointerWidth = 8.0f * scale;
-    const f32 pointerTop = y - 1.0f * scale;
-    const f32 pointerHeadBottom = pointerTop + 6.0f * scale;
-    auto* pointerPort = dComIfGp_getCurrentGrafPort();
-    if (pointerPort) {
-        GXClearVtxDesc();
-        GXSetVtxDesc(GX_VA_POS, GX_DIRECT);
-        GXSetVtxDesc(GX_VA_CLR0, GX_DIRECT);
-        GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XYZ, GX_F32, 0);
-        GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_CLR0, GX_CLR_RGBA, GX_RGBA8, 0);
-        GXSetNumChans(1);
-        GXSetNumTexGens(0);
-        GXSetNumTevStages(1);
-        GXSetTevOp(GX_TEVSTAGE0, GX_PASSCLR);
-        GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD_NULL, GX_TEXMAP_NULL, GX_COLOR0A0);
-        GXSetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_NOOP);
-        GXSetZMode(GX_FALSE, GX_ALWAYS, GX_FALSE);
-        GXSetCullMode(GX_CULL_NONE);
-
-        GXBegin(GX_TRIANGLES, GX_VTXFMT0, 3);
-        GXPosition3f32(centerX - pointerWidth * 0.5f, pointerTop, 0.0f);
-        GXColor4u8(255, 245, 190, alpha);
-        GXPosition3f32(centerX + pointerWidth * 0.5f, pointerTop, 0.0f);
-        GXColor4u8(255, 245, 190, alpha);
-        GXPosition3f32(centerX, pointerHeadBottom, 0.0f);
-        GXColor4u8(255, 245, 190, alpha);
-        GXEnd();
-        pointerPort->setup2D();
-    }
-
 }
 
 static HookAction onMeterMapDrawPre(ModContext*, void* args, void*, void*) {
@@ -515,12 +515,13 @@ static void onMeter2ExecutePost(ModContext*, void*, void*, void*) {
 
 
 static void onMeterDrawPost(ModContext*, void*, void*, void*) {
-    if (!is_active() || !g_compassEnabled) return;
-    if (!g_compassEnabled) return;
+    if (!is_active() || (!g_compassEnabled && !g_showLocationName)) return;
 
-    // Avoid drawing while pause/save-load UI is initializing, when the
-    // player and camera may not yet be usable.
+    // Only draw during active gameplay when the 2D HUD is shown, never over
+    // cutscenes, NPC dialogue, shops, the Item Wheel, or stage transitions.
+    if (!remaster::player::gameplay_running() || !dComIfGp_2dShowCheck()) return;
     if (dComIfGp_isPauseFlag() || dScnPly_c::isPause()) return;
+    if (dComIfGp_isEnableNextStage()) return;
     if (!dComIfGp_getCurrentGrafPort()) return;
 
     updateState();

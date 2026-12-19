@@ -25,7 +25,7 @@ namespace mods {template<class T>T arg(void* p,int i){return *static_cast<T*>(st
 template<class T>T& arg_ref(void* p,int i){return *static_cast<T*>(static_cast<void**>(p)[i]);}}
 bool active=true; bool is_active(){return active;}
 namespace remaster::combat::ward {bool visual_rupees(uint16_t&){return false;}}
-namespace remaster::tuning {struct Values {bool removeCurrency=true,instantSaves=true,fastTransitions=true,instantText=true;} cfg; auto& get(){return cfg;}}
+namespace remaster::tuning {struct Values {bool removeCurrency=true,magicWard=true,instantSaves=true,fastTransitions=true,instantText=true;} cfg; auto& get(){return cfg;}}
 struct mesg_flow_node_branch {u16 param=0;};
 struct Object {int input=0; void setInputValue(int n){input=n;}};
 struct jmessage_tReference {Object obj; int timer=7; Object* getObjectPtr(){return &obj;} void setSendTimer(int n){timer=n;}};
@@ -39,7 +39,9 @@ void mDoAud_seStartLevel(int,void*,int,int){}
 struct dMenu_save_c {enum {PROC_MEMCARD_DATA_SAVE_WAIT2=2};int mWaitTimer=20,mCmdState=0,mMenuProc=0,mSelectedFile=0; void memCardDataSaveWait();};
 #define TARGET_PC 1
 struct dOvlpFd3_c {int mTimer=-1;}; struct Z2SceneMgr {int load1stWait=10;};
-int fadeAudio=-1; void mDoAud_setFadeOutStart(int n){fadeAudio=n;}
+struct JUTFader {enum EStatus {None=0,Wait=1,FadeIn=2,FadeOut=3};int status=FadeOut;int getStatus(){return status;}void setStatus(EStatus s,int){status=s;}} fader;
+struct JFWDisplay {JUTFader* getFader(){return &fader;}static JFWDisplay* getManager(){static JFWDisplay d;return &d;}};
+int fadeAudio=-1,offerings=0; void mDoAud_setFadeOutStart(int n){fadeAudio=n;} void dMsgObject_addOffering(int n){offerings+=n;}
 namespace economy {
 using namespace remaster;using remaster::tuning::get; unsigned g_feeScope=0;
 bool enabled(){return active&&get().removeCurrency;}
@@ -47,7 +49,7 @@ bool enabled(){return active&&get().removeCurrency;}
 native=(root/'dusklight/src/d/d_menu_save.cpp').read_text()
 fixture=fixture.replace('namespace economy {',function(native,'dMenu_save_c::memCardDataSaveWait')+'\nnamespace economy {')
 source=''
-source+=''.join(function(currency,n) for n in ['read','write','delta','price','donation','fee_pre','fee_post','armor'])
+source+=''.join(function(currency,n) for n in ['read','write','delta','price','donation','offering','fee_pre','fee_post','armor'])
 source+='}\nnamespace pacing { using namespace remaster; unsigned g_transitionConstructDepth=0;\n'
 source+=''.join(function(pacing,n) for n in ['accelerate_text','save_wait_before','transition_construct_before','transition_construct_after','fade_before','transition_before','audio_fade_after','audio_wave_after'])
 main=r'''
@@ -65,6 +67,7 @@ int main(){
  economy::fee_post(nullptr,nullptr,nullptr,nullptr); economy::read(nullptr,nullptr,&balance,nullptr); assert(balance==0);
  jmessage_tReference reference; auto* pref=&reference; void* donationArgs[]={&pref};
  assert(economy::donation(nullptr,donationArgs,nullptr,nullptr)==HOOK_SKIP_ORIGINAL&&reference.obj.input==9999);
+ int offerRet=0; assert(economy::offering(nullptr,nullptr,&offerRet,nullptr)==HOOK_SKIP_ORIGINAL&&offerRet==1&&offerings==1000);
  BOOL armor=1; assert(economy::armor(nullptr,nullptr,&armor,nullptr)==HOOK_SKIP_ORIGINAL&&armor==0);
  // Only presentation wait timers are cleared: the original save state and I/O checks must still run.
  dMenu_save_c menu; auto* pmenu=&menu; void* saveArgs[]={&pmenu};
@@ -79,7 +82,8 @@ int main(){
  int duration=120; void* fade=nullptr; void* fadeArgs[]={&fade,&duration}; pacing::fade_before(nullptr,fadeArgs,nullptr,nullptr); assert(duration==120);
  pacing::transition_construct_before(nullptr,nullptr,nullptr,nullptr); pacing::fade_before(nullptr,fadeArgs,nullptr,nullptr); assert(duration==30);
  pacing::transition_construct_after(nullptr,nullptr,nullptr,nullptr); duration=90; pacing::fade_before(nullptr,fadeArgs,nullptr,nullptr); assert(duration==90);
- dOvlpFd3_c overlay; auto* poverlay=&overlay; void* overlayArgs[]={&poverlay}; pacing::transition_before(nullptr,overlayArgs,nullptr,nullptr); assert(overlay.mTimer==0&&fadeAudio==0);
+ dOvlpFd3_c overlay; auto* poverlay=&overlay; void* overlayArgs[]={&poverlay}; fader.status=JUTFader::FadeOut;
+ pacing::transition_before(nullptr,overlayArgs,nullptr,nullptr); assert(overlay.mTimer==0&&fadeAudio==0&&fader.status==JUTFader::None);
  active=false; balance=77; assert(economy::read(nullptr,nullptr,&balance,nullptr)==HOOK_CONTINUE&&balance==77);
  menu.mWaitTimer=20; pacing::save_wait_before(nullptr,saveArgs,nullptr,nullptr); assert(menu.mWaitTimer==20);
  std::cout<<"Production economy/pacing: free quest fees, no currency, scoped fades, save sync and mode isolation passed\n";

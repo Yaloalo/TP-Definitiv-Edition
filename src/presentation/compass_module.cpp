@@ -33,6 +33,7 @@ static ConfigVarHandle s_locationY = 0;
 static ConfigVarHandle s_locationSize = 0;
 static ConfigVarHandle s_locationNameOpacity = 0;
 static ConfigVarHandle s_locationAlignment = 0;
+static ConfigVarHandle s_schemaVersion = 0;
 
 static void onEnabled(ModContext*, ConfigVarHandle, const ConfigVarValue* value, const ConfigVarValue*, void*) {
     if (!value) return;
@@ -137,20 +138,20 @@ static void resetDefaults(ModContext*, void*) {
     if (!svc_config) return;
 
     svc_config->set_bool(mod_ctx, s_enabled, true);
-    svc_config->set_bool(mod_ctx, s_minimap, false);
+    svc_config->set_bool(mod_ctx, s_minimap, true);
     svc_config->set_bool(mod_ctx, s_chests, true);
     svc_config->set_bool(mod_ctx, s_vertical, true);
     svc_config->set_bool(mod_ctx, s_edgeFade, true);
-    svc_config->set_int(mod_ctx, s_x, -95);
+    svc_config->set_int(mod_ctx, s_x, 0);
     svc_config->set_int(mod_ctx, s_y, 15);
     svc_config->set_int(mod_ctx, s_width, 400);
-    svc_config->set_int(mod_ctx, s_height, 16);
+    svc_config->set_int(mod_ctx, s_height, 18);
     svc_config->set_int(mod_ctx, s_scale, 100);
     svc_config->set_int(mod_ctx, s_opacity, 100);
     svc_config->set_int(mod_ctx, s_backgroundOpacity, 60);
     svc_config->set_bool(mod_ctx, s_locationName, true);
     svc_config->set_int(mod_ctx, s_locationX, 0);
-    svc_config->set_int(mod_ctx, s_locationY, 36);
+    svc_config->set_int(mod_ctx, s_locationY, 46);
     svc_config->set_int(mod_ctx, s_locationSize, 100);
     svc_config->set_int(mod_ctx, s_locationNameOpacity, 100);
     svc_config->set_int(mod_ctx, s_locationAlignment, 1);
@@ -215,25 +216,17 @@ static ModResult buildUi(ModContext*, UiElementHandle panel, void*, ModError*) {
     number("Size", s_locationSize, 50, 200, 5, "%");
     number("Location Name Opacity", s_locationNameOpacity, 0, 100, 5, "%");
 
-    svc_ui->pane_add_text(mod_ctx, panel, "Location Name Alignment", nullptr);
-    auto alignmentButton = [&](const char* label, int value) {
-        UiControlDesc desc = UI_CONTROL_DESC_INIT;
-        desc.kind = UI_CONTROL_BUTTON;
-        desc.label = label;
-        desc.on_pressed = [](ModContext*, void* user_data) {
-            const int64_t alignment = static_cast<int64_t>(reinterpret_cast<intptr_t>(user_data));
-            if (svc_config) svc_config->set_int(mod_ctx, s_locationAlignment, alignment);
-        };
-        desc.is_selected = [](ModContext*, void* user_data) {
-            const int64_t alignment = static_cast<int64_t>(reinterpret_cast<intptr_t>(user_data));
-            return g_locationAlignment == alignment;
-        };
-        desc.user_data = reinterpret_cast<void*>(static_cast<intptr_t>(value));
-        svc_ui->pane_add_control(mod_ctx, panel, &desc, nullptr);
-    };
-    alignmentButton("Left-Aligned", 0);
-    alignmentButton("Center-Aligned", 1);
-    alignmentButton("Right-Aligned", 2);
+    static const char* const kAlignments[] = {"Left", "Center", "Right"};
+    if (s_locationAlignment) {
+        UiControlDesc align = UI_CONTROL_DESC_INIT;
+        align.kind = UI_CONTROL_DROPDOWN;
+        align.label = "Location Name Alignment";
+        align.binding = UI_BINDING_CONFIG_VAR;
+        align.config_var = s_locationAlignment;
+        align.options = kAlignments;
+        align.option_count = 3;
+        svc_ui->pane_add_control(mod_ctx, panel, &align, nullptr);
+    }
 
     svc_ui->pane_add_section(mod_ctx, panel, "Minimap");
     toggle("Show Minimap", s_minimap);
@@ -248,23 +241,32 @@ ModResult install() {
 
     if (svc_config) {
         registerBool("compassEnabled", true, &s_enabled, onEnabled);
-        registerBool("showVanillaMinimap", false, &s_minimap, onMinimap);
+        registerBool("showVanillaMinimap", true, &s_minimap, onMinimap);
         registerBool("showChestMarkers", true, &s_chests, onChests);
         registerBool("showVerticalIndicators", true, &s_vertical, onVertical);
         registerBool("edgeFade", true, &s_edgeFade, onEdgeFade);
-        registerInt("compassX", -95, &s_x, onX);
+        registerInt("compassX", 0, &s_x, onX);
         registerInt("compassY", 15, &s_y, onY);
         registerInt("compassWidth", 400, &s_width, onWidth);
-        registerInt("compassHeight", 16, &s_height, onHeight);
+        registerInt("compassHeight", 18, &s_height, onHeight);
         registerInt("compassScale", 100, &s_scale, onScale);
         registerInt("compassOpacity", 100, &s_opacity, onOpacity);
         registerInt("backgroundOpacity", 60, &s_backgroundOpacity, onBackgroundOpacity);
         registerBool("showLocationName", true, &s_locationName, onLocationName);
         registerInt("locationNameX", 0, &s_locationX, onLocationX);
-        registerInt("locationNameY", 36, &s_locationY, onLocationY);
+        registerInt("locationNameY", 46, &s_locationY, onLocationY);
         registerInt("locationNameSize", 100, &s_locationSize, onLocationSize);
         registerInt("locationNameOpacity", 100, &s_locationNameOpacity, onLocationNameOpacity);
         registerInt("locationNameAlignment", 1, &s_locationAlignment, onLocationAlignment);
+        registerInt("compassSchemaVersion", 0, &s_schemaVersion, nullptr);
+        int64_t schema = 0;
+        if (s_schemaVersion && svc_config->get_int(mod_ctx, s_schemaVersion, &schema) == MOD_OK && schema < 2) {
+            int64_t savedX = 0;
+            if (s_x && svc_config->get_int(mod_ctx, s_x, &savedX) == MOD_OK && savedX == -95) {
+                svc_config->set_int(mod_ctx, s_x, 0);
+            }
+            svc_config->set_int(mod_ctx, s_schemaVersion, 2);
+        }
     }
 
     ModResult result = init_compass(svc_hook, mod_ctx, error);

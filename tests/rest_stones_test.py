@@ -27,14 +27,15 @@ common=r'''
 #include "healing/rest_sites.hpp"
 #include "resources/recharge_model.hpp"
 #include "progression/model.hpp"
-bool active=true,visible=false,running=true,wolfBusy=false;int hp=4,refills=0,persists=0,syncs=0,point=0;float enemyDistance=100000;
+bool active=true,visible=false,running=true,wolfBusy=false,heldL=false,heldR=false;int hp=4,refills=0,persists=0,syncs=0,point=0;float enemyDistance=100000;
 bool is_active(){return active;}int dComIfGs_getLife(){return hp;}
-namespace remaster::player {bool gameplay_running(){return running;}bool input_allowed(){return running&&!visible;}}
+namespace remaster::player {bool gameplay_running(){return running;}bool input_allowed(){return running&&!visible;}bool hold_l(){return heldL;}bool hold_r(){return heldR;}}
+namespace remaster::presentation::controller_ui {enum class GcButton{A,B,X,Y,Z,L,R};const char* button_label(GcButton){return "L";}}
 namespace remaster::healing::wolf {bool busy(){return wolfBusy;}}
 namespace remaster::tuning {struct Values{bool flaskEnabled=true,restStones=true,passiveFlaskRecovery=true;int restNoHitDelayMs=10000,restChannelMs=3000,passiveFlaskDelayMs=90000,passiveFlaskRestMs=30000;} cfg;auto& get(){return cfg;}}
 namespace remaster::progression {Model save;bool ready(){return true;}Model& model(){return save;}void persist(){++persists;}}
 namespace remaster::healing {void refill(bool){++refills;hp=12;progression::save.charges=3;}}
-constexpr int PAD_1=0;bool heldL=false,heldR=false;
+constexpr int PAD_1=0;
 struct mDoCPd_c {static bool getHoldL(int){return heldL;}static bool getHoldR(int){return heldR;}};
 struct daAlink_c {
  enum {PROC_WAIT,PROC_SERVICE_WAIT,PROC_TIRED_WAIT,PROC_CROUCH,PROC_WOLF_WAIT,PROC_WOLF_SERVICE_WAIT,PROC_WOLF_TIRED_WAIT,PROC_WOLF_SIT,PROC_ATTACK,PROC_SWIM};
@@ -51,6 +52,7 @@ std::string g_stage,g_prompt;bool g_menuChannel=false;
 void sync_stones(){++syncs;}int nearest(daAlink_c*){return tuning::cfg.restStones?point:-1;}
 bool threat(daAlink_c*,float radius){return enemyDistance<radius;}
 void retire(size_t){}
+const char* lr_label_l(){return "L";}const char* lr_label_r(){return "R";}
 '''
 main=r'''
 }

@@ -12,6 +12,7 @@ class daAlink_c;
 namespace remaster::combat::dodge {
 
 ModResult install();
+void reset();
 
 // Called once per 30 Hz tick from player.cpp while the game mode is active.
 void tick(daAlink_c* link);

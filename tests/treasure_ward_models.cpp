@@ -35,7 +35,7 @@ int main() {
     assert(loaded.claimed.contains(kSunwardRelic)&&loaded.claimed.contains(kMirrorRelic)&&loaded.relics[2]==1);auto migrated=encode(loaded);assert(migrate(loaded)&&encode(loaded)==migrated);
     assert(combat::ward::initialize(loaded)&&loaded.wardCharges==4);
     // Failed migration or a full ledger cannot take resources or partially insert artifacts.
-    Model full;for(int i=0;i<512;++i){auto name="full:"+std::to_string(i);assert(full.claim(name.c_str(),255));}
+    Model full;for(size_t i=0;i<kMaxClaims;++i){auto name="full:"+std::to_string(i);assert(full.claim(name.c_str(),255));}
     auto before=encode(full);assert(!migrate(full)&&!material(full,"chest:test:1",nullptr)&&!economy::guild::apply(full,economy::guild::kRecipes[0])&&encode(full)==before);
     for(size_t i=0;i<bytes.size();++i){auto cut=bytes;cut.resize(i);Model target=loaded;assert(!decode(cut,target)&&encode(target)==encode(loaded));}
     auto corrupt=bytes;corrupt[corrupt.size()-8]=6;assert(!decode(corrupt,loaded)); // invalid ward quantity

@@ -63,10 +63,10 @@ bool ensure() {
 bool custom_item(uint8_t item) { return item==kRupeeCache || item==kBlessing || item==kFlaskBlessing || item==kStoryAcknowledgment; }
 bool can_purchase(const Offer& item) {
     auto* link=daAlink_getAlinkActorClass();
-    if (!enabled() || !progression::ready() || !link || progression::model().claimed.size()>=512 || owned(item) ||
+    if (!enabled() || !progression::ready() || !link || progression::model().claimed.size()>=progression::kMaxClaims || owned(item) ||
         g_pending.contains(item.check) || progression::model().claimed.contains(item.check) ||
         std::strcmp(dComIfGp_getStartStageName(),item.stage)!=0 || fopAcM_GetRoomNo(link)!=item.room) return false;
-    const bool unlocked=item.item==dItemNo_HYLIA_SHIELD_e?bool(dComIfGs_isLightDropGetFlag(1)):bool(dComIfGs_isCollectCrystal(2)&&daNpcF_chkEvtBit(124));
+    const bool unlocked=item.item==dItemNo_HYLIA_SHIELD_e?bool(dComIfGs_isLightDropGetFlag(1)):bool(dComIfGs_isCollectCrystal(2)&&dComIfGs_isEventBit(0x2210));
     int reserved=0;for (const auto& check:g_pending) if (const auto* pending=offer(check)) reserved+=pending->cost;
     return unlocked && progression::model().rareRupees>=uint32_t(item.cost+reserved);
 }
@@ -83,8 +83,8 @@ bool resolve(const ItemCheckInfo* info,ItemCheckResolution* out) {
         *out={kRupeeCache,dItemNo_PURPLE_RUPEE_e,true};return true;
     }
     if (const auto* item=offer(info->name)) {
-        const bool unlocked=item->item==dItemNo_HYLIA_SHIELD_e?bool(dComIfGs_isLightDropGetFlag(1)):bool(dComIfGs_isCollectCrystal(2)&&daNpcF_chkEvtBit(124));
-        const bool allowed=progression::ready() && unlocked && progression::model().claimed.size()<512 && !owned(*item) && !progression::model().claimed.contains(item->check) && progression::model().rareRupees>=uint32_t(item->cost);
+        const bool unlocked=item->item==dItemNo_HYLIA_SHIELD_e?bool(dComIfGs_isLightDropGetFlag(1)):bool(dComIfGs_isCollectCrystal(2)&&dComIfGs_isEventBit(0x2210));
+        const bool allowed=progression::ready() && unlocked && progression::model().claimed.size()<progression::kMaxClaims && !owned(*item) && !progression::model().claimed.contains(item->check) && progression::model().rareRupees>=uint32_t(item->cost);
         *out={uint8_t(allowed?item->item:dItemNo_NONE_e),uint8_t(allowed?item->item:dItemNo_NONE_e),true};return true;
     }
     return false;

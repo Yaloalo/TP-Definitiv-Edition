@@ -15,6 +15,7 @@ common = r'''
 #include <set>
 #include <cstdint>
 #include "progression/model.hpp"
+#include "progression/treasure_model.hpp"
 #include "resources/recharge_model.hpp"
 using u8=uint8_t;
 struct ModContext{};enum HookAction{HOOK_CONTINUE,HOOK_SKIP_ORIGINAL};

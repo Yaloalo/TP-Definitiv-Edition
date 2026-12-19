@@ -1,3 +1,4 @@
+#include <cstring>
 #include <fmt/format.h>
 
 #include "combat/damage.hpp"
@@ -13,7 +14,9 @@
 #include "core/difficulty.hpp"
 #include "core/player.hpp"
 #include "core/tuning.hpp"
+#include "d/d_com_inf_game.h"
 #include "hud/stamina_bar.hpp"
+#include "hud/style.hpp"
 #include "hud/layout.hpp"
 #include "hud/prompt.hpp"
 #include "hud/idle_fade.hpp"
@@ -68,21 +71,38 @@ namespace {
 
 bool g_active = false;
 UiElementHandle g_statusText = 0;
+UiWindowHandle g_settingsWindow = 0;
+UiMenuTabHandle g_menuTab = 0;
 
-// Hooks are installed once in mod_initialize and stay inert unless the game mode is active, so
-// vanilla saves are never affected.
-ModResult on_activated(void*, ModError*) {
-    g_active = true;
+void reset_runtime_state() {
     movement::horse::reset();
-    progression::load();
+    movement::sprint::reset();
+    movement::responsiveness::reset();
     healing::reset();
-    hud::idle_fade::reset(); hud::damage_feedback::reset(); movement::responsiveness::reset();
     healing::stones::reset();
     healing::snowpeak::reset();
+    hud::idle_fade::reset();
+    hud::damage_feedback::reset();
+    hud::stamina_bar::reset();
     resources::ammo::reset();
     economy::merchants::reset();
+    economy::conversations::reset_state();
+    combat::stamina::reset();
+    combat::dodge::reset();
+    combat::stance::reset();
     combat::ward::reset();
     combat::techniques::reset();
+    combat::enemies::reset_enemy_slow_motion();
+    combat::enemies::reset_boss_hard_mode();
+}
+
+// Hooks are installed once in mod_initialize and stay inert unless the game mode is active, so
+// vanilla saves are never affected. Do not call progression::load() on activation: SaveService
+// has no selected slot on prelaunch/title screen (F_SP102); observe_saves loads when a slot opens.
+ModResult on_activated(void*, ModError*) {
+    g_active = true;
+    progression::unload();
+    reset_runtime_state();
     mods::log::info("Definitive Overhaul activated");
     return MOD_OK;
 }
@@ -90,19 +110,17 @@ ModResult on_activated(void*, ModError*) {
 ModResult on_deactivated(void*, ModError*) {
     presentation::compass::set_compass_minimap_visibility(true);
     g_active = false;
-    movement::horse::reset();
-    healing::reset();
-    hud::idle_fade::reset(); hud::damage_feedback::reset(); movement::responsiveness::reset();
-    healing::stones::reset();
-    healing::snowpeak::reset();
-    resources::ammo::reset();
-    economy::merchants::reset();
-    combat::ward::reset();
-    combat::techniques::reset();
+    progression::unload();
+    reset_runtime_state();
     input::mouse_controls::reset();
-    combat::enemies::reset_enemy_slow_motion();
-    combat::enemies::reset_boss_hard_mode();
     mods::log::info("Definitive Overhaul deactivated");
+    return MOD_OK;
+}
+
+ModResult on_game_reset(void*, ModError*) {
+    progression::unload();
+    reset_runtime_state();
+    input::mouse_controls::reset();
     return MOD_OK;
 }
 
@@ -165,21 +183,92 @@ const GameModeDesc kGameMode = {
     .user_data = nullptr,
     .on_activated = on_activated,
     .on_deactivated = on_deactivated,
+    .on_play = nullptr,
+    .on_save_loaded = nullptr,
+    .on_new_save = nullptr,
+    .on_new_save_select = nullptr,
+    .on_game_reset = on_game_reset,
+    .on_tick = nullptr,
 };
 
+ModResult build_combat_tab(ModContext*, UiWindowHandle, UiElementHandle left, UiElementHandle, void*, ModError*) {
+    return tuning::build_group_controls(left, tuning::Group::Combat);
+}
+
+ModResult build_movement_tab(ModContext*, UiWindowHandle, UiElementHandle left, UiElementHandle, void*, ModError*) {
+    ModResult r = tuning::build_group_controls(left, tuning::Group::Movement);
+    if (r == MOD_OK) r = items::unrestricted::build_controls(left);
+    return r;
+}
+
+ModResult build_pacing_tab(ModContext*, UiWindowHandle, UiElementHandle left, UiElementHandle, void*, ModError*) {
+    return tuning::build_group_controls(left, tuning::Group::PacingAndCamera);
+}
+
+ModResult build_economy_tab(ModContext*, UiWindowHandle, UiElementHandle left, UiElementHandle, void*, ModError*) {
+    return tuning::build_group_controls(left, tuning::Group::HealingAndEconomy);
+}
+
+ModResult build_hud_tab(ModContext*, UiWindowHandle, UiElementHandle left, UiElementHandle, void*, ModError*) {
+    ModResult r = tuning::build_group_controls(left, tuning::Group::HudAndPresentation);
+    if (r == MOD_OK) r = presentation::compass::build_controls(left);
+    return r;
+}
+
+ModResult build_input_tab(ModContext*, UiWindowHandle, UiElementHandle left, UiElementHandle, void*, ModError*) {
+    svc_ui->pane_add_section(mod_ctx, left, "Graphics");
+    ModResult r = presentation::texture_packs::build_controls(left);
+    if (r == MOD_OK) r = presentation::controller_ui::build_controls(left);
+    if (r == MOD_OK) r = tuning::build_group_controls(left, tuning::Group::Debug);
+    return r;
+}
+
+void on_settings_closed(ModContext*, UiWindowHandle, void*) {
+    g_settingsWindow = 0;
+}
+
+void open_settings_window(ModContext*, void*) {
+    if (g_settingsWindow != 0) {
+        return;
+    }
+    static constexpr UiTabDesc kTabs[] = {
+        {sizeof(UiTabDesc), "Combat", build_combat_tab, nullptr, nullptr},
+        {sizeof(UiTabDesc), "Movement", build_movement_tab, nullptr, nullptr},
+        {sizeof(UiTabDesc), "Pacing & Camera", build_pacing_tab, nullptr, nullptr},
+        {sizeof(UiTabDesc), "Healing & Economy", build_economy_tab, nullptr, nullptr},
+        {sizeof(UiTabDesc), "HUD & Compass", build_hud_tab, nullptr, nullptr},
+        {sizeof(UiTabDesc), "Graphics & Input", build_input_tab, nullptr, nullptr},
+    };
+    UiWindowDesc window = UI_WINDOW_DESC_INIT;
+    window.tabs = kTabs;
+    window.tab_count = sizeof(kTabs) / sizeof(kTabs[0]);
+    window.on_closed = on_settings_closed;
+    if (svc_ui->window_push(mod_ctx, &window, &g_settingsWindow) != MOD_OK) {
+        g_settingsWindow = 0;
+    }
+}
+
 ModResult build_panel(ModContext*, UiElementHandle panel, void*, ModError*) {
-    svc_ui->pane_add_section(mod_ctx, panel, "Status");
+    svc_ui->pane_add_section(mod_ctx, panel, "Definitive Overhaul");
     svc_ui->pane_add_text(mod_ctx, panel, "", &g_statusText);
+
+    UiControlDesc openBtn = UI_CONTROL_DESC_INIT;
+    openBtn.kind = UI_CONTROL_BUTTON;
+    openBtn.label = "Open Overhaul Settings...";
+    openBtn.help_rml = "Opens the categorized Definitive Overhaul settings window (also available from the Overhaul tab in the top menu bar).";
+    openBtn.on_pressed = open_settings_window;
+    if (ModResult result = svc_ui->pane_add_control(mod_ctx, panel, &openBtn, nullptr); result != MOD_OK) {
+        return result;
+    }
+
     svc_ui->pane_add_section(mod_ctx, panel, "Graphics");
     if (ModResult result = presentation::texture_packs::build_controls(panel); result != MOD_OK) {
         return result;
     }
-    ModResult result = tuning::build_controls(panel);
-    if (result == MOD_OK) result = healing::build_controls(panel);
+
+    ModResult result = healing::build_controls(panel);
     if (result == MOD_OK) result = economy::merchants::build_controls(panel);
-    if (result == MOD_OK) result = items::unrestricted::build_controls(panel);
-    if (result == MOD_OK) result = presentation::compass::build_controls(panel);
-    if (result == MOD_OK) result = presentation::controller_ui::build_controls(panel);
+    if (result == MOD_OK) result = tuning::build_quick_toggles(panel);
     return result;
 }
 
@@ -194,6 +283,8 @@ ModResult update_panel(ModContext*, void*, ModError*) {
     } else {
         status = "Inactive. Choose 'Definitive Overhaul' as game mode on the title screen.";
     }
+    healing::refresh_panel();
+    economy::merchants::refresh_panel();
     return svc_ui->elem_set_text(mod_ctx, g_statusText, status.c_str());
 }
 
@@ -220,6 +311,11 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
         return mods::set_error(error, result, "failed to register mods panel");
     }
 
+    UiMenuTabDesc menuTab = UI_MENU_TAB_DESC_INIT;
+    menuTab.label = "Overhaul";
+    menuTab.on_selected = open_settings_window;
+    svc_ui->register_menu_tab(mod_ctx, &menuTab, &g_menuTab);
+
     for (const Installer& installer : kInstallers) {
         if (ModResult result = installer.install(); result != MOD_OK) {
             return mods::set_error(error, result, fmt::format("failed to install {} hooks", installer.name).c_str());
@@ -229,11 +325,14 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
     if (ModResult result = svc_game_mode->register_game_mode(mod_ctx, &kGameMode); result != MOD_OK) {
         return mods::set_error(error, result, "failed to register game mode");
     }
-    // After a Reload from the Mods window the mode may still be selected; pick up its state.
+    // After a hot-reload from the Mods window while already in a loaded save stage, recover state.
     bool active = false;
     if (svc_game_mode->is_active(mod_ctx, kGameModeId, &active) == MOD_OK) {
         g_active = active;
-        if (active) progression::load();
+        const char* stage = dComIfGp_getStartStageName();
+        if (active && stage != nullptr && stage[0] != '\0' && std::strcmp(stage, "F_SP102") != 0) {
+            progression::load();
+        }
     }
 
     mods::log::info("TP Definitive Overhaul loaded");
@@ -241,6 +340,9 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
 }
 
 MOD_EXPORT ModResult mod_update(ModError*) {
+    if (!remaster::is_active()) {
+        return MOD_OK;
+    }
     remaster::progression::spring::tick();
     remaster::economy::rare::tick();
     remaster::progression::collections::tick();
@@ -252,12 +354,14 @@ MOD_EXPORT ModResult mod_update(ModError*) {
 MOD_EXPORT ModResult mod_shutdown(ModError*) {
     // Hooks, config vars, UI and the game mode registration are released by the loader.
     remaster::g_active = false;
-    remaster::hud::idle_fade::reset(); remaster::hud::damage_feedback::reset(); remaster::movement::responsiveness::reset();
+    remaster::progression::unload();
+    remaster::reset_runtime_state();
     remaster::healing::stones::shutdown();
     remaster::input::mouse_controls::reset();
     remaster::presentation::controller_ui::shutdown();
     remaster::presentation::compass::shutdown();
     remaster::items::unrestricted::shutdown();
+    remaster::hud::release_ui_font();
     return MOD_OK;
 }
 

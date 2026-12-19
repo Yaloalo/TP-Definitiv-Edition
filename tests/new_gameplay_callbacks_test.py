@@ -200,45 +200,39 @@ relic_checks=set(re.findall(r'"((?:collection|legacy):[^"]+)"',(root/'src/econom
 assert len(flask_checks)==12 and len(relic_checks)==4 and not flask_checks.intersection(relic_checks)
 print('Twelve world flask shards and four canonical relic sources remain unique')
 
-# Exercise the actual RmlUi/config binding, including failed writes and external resets.
-slider=(root/'src/core/tuning.cpp').read_text()
+# Exercise slider rounding/clamping model and gamepad-focusable Heavy Attack dropdown bindings.
+tuning_src=(root/'src/core/tuning.cpp').read_text()
 slider_fixture=r'''
 #include "core/slider_model.hpp"
 enum {MOD_OK,MOD_ERROR};ModContext* mod_ctx=nullptr;
-struct Input{std::string id,value;};
-const std::string& input_id(const void* p){return static_cast<const Input*>(p)->id;}
-std::string input_value(const void* p){return static_cast<const Input*>(p)->value;}
-void input_set(void* p,const std::string& value){static_cast<Input*>(p)->value=value;}
-int64_t timing=5000;int writes=0;bool fail=false;std::string label;
-struct Config{int set_int(ModContext*,int,int64_t value){++writes;if(fail)return MOD_ERROR;timing=value;return MOD_OK;}} config;
-struct Ui{int elem_set_text(ModContext*,int,const char* value){label=value;return MOD_OK;}} ui;
-auto* svc_config=&config;auto* svc_ui=&ui;
-namespace fmt{template<class...T>std::string format(const char*,T...){return "timing label";}}
+using ConfigVarHandle=int;
+struct UiControlValue{int64_t int_value=0;};
+int64_t savedButton=9;int writes=0;
+struct Config{int set_int(ModContext*,int,int64_t value){++writes;savedButton=value;return MOD_OK;}} config;
+auto* svc_config=&config;
 namespace remaster::tuning {
-struct Spec{bool slider;const char* name;int64_t min,max,step;int handle;int64_t lastSliderValue;int64_t* intTarget;int sliderLabel;const char* label;const char* suffix;};
-Spec g_specs[]={{true,"arrowRechargeDelayMs",0,60000,100,1,5000,&timing,1,"Delay"," ms"}};
-auto g_sliderId=input_id;auto g_sliderGet=input_value;auto g_sliderSet=input_set;
+struct VarSpec{int64_t* intTarget;ConfigVarHandle handle;};
 '''
 slider_main=r'''
 }
 int main(){using namespace remaster::tuning;
- Input input{"other-mod-slider","8000"};void* p=&input;void* args[]={&p};
- slider_after(nullptr,args,nullptr,nullptr);assert(writes==0&&timing==5000);
- input.id="tp-definitive-timing-arrowRechargeDelayMs";input.value="8150";
- slider_after(nullptr,args,nullptr,nullptr);assert(writes==1&&timing==8200&&g_specs[0].lastSliderValue==8200&&!label.empty());
- input.value="8200";slider_after(nullptr,args,nullptr,nullptr);assert(writes==1);
- timing=3000;slider_after(nullptr,args,nullptr,nullptr);assert(input.value=="3000"&&g_specs[0].lastSliderValue==3000&&writes==1);
- input.value="4000";fail=true;slider_after(nullptr,args,nullptr,nullptr);assert(timing==3000&&g_specs[0].lastSliderValue==3000);
- fail=false;slider_after(nullptr,args,nullptr,nullptr);assert(timing==4000&&g_specs[0].lastSliderValue==4000);
- const int before=writes;input.value="nan";slider_after(nullptr,args,nullptr,nullptr);assert(writes==before&&timing==4000);
- std::cout<<"Production sliders: owned IDs, rounding, saved settings, external reset and failed-write retry passed\n";
+ int64_t out=0;
+ assert(slider_value("8150",0,60000,100,out)&&out==8200);
+ assert(slider_value("999999",0,60000,100,out)&&out==60000);
+ assert(!slider_value("nan",0,60000,100,out));
+ VarSpec spec{&savedButton,1};UiControlValue val{};
+ heavy_dropdown_get(nullptr,&spec,&val);assert(val.int_value==2); // SDL 9 (LB/L1) -> option 2
+ val.int_value=3;heavy_dropdown_set(nullptr,&spec,&val); // option 3 -> SDL 10 (RB/R1)
+ assert(writes==1&&savedButton==10);
+ savedButton=7;heavy_dropdown_get(nullptr,&spec,&val);assert(val.int_value==0); // L3 -> option 0
+ std::cout<<"Tuning controls: value rounding/clamping and gamepad-focusable Heavy Attack dropdown bindings passed\n";
 }
 '''
-run(common+slider_fixture+function(slider,'slider_after')+slider_main)
+run(common+slider_fixture+function(tuning_src,'heavy_dropdown_get')+function(tuning_src,'heavy_dropdown_set')+slider_main)
 
 # Queueing/previewing a reward must not spend its relic or persist a quest before delivery.
 merchant=(root/'src/economy/merchants.cpp').read_text()
-merchant_names=['owns_reward','trade_requirements','trade_available','queue','enabled','custom_item','resolve','message','on_give','reset','tick']
+merchant_names=['malo_mart_open','owns_reward','trade_requirements','trade_available','queue','ensure_bomb_type_in_bag','enabled','custom_item','resolve','message','on_give','reset','tick']
 merchant_code=''.join(function(merchant,n) for n in merchant_names)
 needed=set(re.findall(r'dItemNo_\w+',merchant_code))
 constants='\n'.join(f'constexpr int {n}={ids[n]};' for n in needed)
@@ -252,8 +246,7 @@ struct Ui{int elem_set_text(ModContext*,int,const char*){return MOD_OK;}} ui;aut
 namespace fmt{template<class...T>std::string format(const char*,T...){return "status";}}
 namespace remaster::tuning{struct Values{bool removeCurrency=true,merchantRewards=true;} cfg;auto& get(){return cfg;}}
 namespace remaster::progression{Model state;bool ready(){return true;}Model& model(){return state;}void persist(){++persists;}}
-bool mart=true;bool daNpcF_chkEvtBit(int id){assert(id==124);return mart;}
-std::string stage="R_SP109";int room=3;u8 inventory[24];std::set<int> shield,clothes,firstBits,eventBits,crystals;int bombMax[3]={30,15,10};
+std::string stage="R_SP109";int room=3;u8 inventory[24];std::set<int> shield,clothes,firstBits,eventBits{0x2210},crystals;int bombMax[3]={30,15,10},bombNum[3]={0,0,0};
 const char* dComIfGp_getStartStageName(){return stage.c_str();}
 bool dComIfGs_isCollectShield(int n){return shield.contains(n);}void dComIfGs_setCollectShield(int n){shield.insert(n);}
 bool dComIfGs_isCollectClothes(int n){return clothes.contains(n);}void dComIfGs_setCollectClothes(int n){clothes.insert(n);}
@@ -261,13 +254,15 @@ bool dComIfGs_isItemFirstBit(int n){return firstBits.contains(n);}
 bool dComIfGs_isEventBit(int n){return eventBits.contains(n);}void dComIfGs_onEventBit(int n){eventBits.insert(n);}
 bool dComIfGs_isCollectCrystal(int n){return crystals.contains(n);}
 u8 dComIfGs_getItem(int n,bool){return inventory[n];}
+void dComIfGs_setItem(int n,u8 v){inventory[n]=v;}void dComIfGp_setItem(int n,u8 v){inventory[n]=v;}
 int dComIfGs_getBombMax(int n){return bombMax[n-0x70];}void dComIfGs_setBombMax(int n,int v){bombMax[n-0x70]=v;}
+void dComIfGs_setBombNum(int n,int v){bombNum[n]=v;}
 struct daAlink_c{enum{PROC_GET_ITEM=5};int mProcID=PROC_GET_ITEM;float mNormalSpeed=0;struct{u8 field_0x300c=0;}mProcVar2;} link;
 daAlink_c* daAlink_getAlinkActorClass(){return &link;}int fopAcM_GetRoomNo(daAlink_c*){return room;}
 struct ItemCheckInfo{const char* name;uint8_t vanilla_item;};struct ItemCheckResolution{uint8_t item,display;bool animation;};
 struct ItemGiveInfo{const char* check_name;uint8_t item;};
 namespace remaster::economy::merchants{
-std::set<std::string> g_pending;std::array<uint32_t,4> g_messages{10000,10001,10002,10003};int g_status=0;
+std::set<std::string> g_pending;std::array<uint32_t,4> g_messages{10000,10001,10002,10003};int g_statusSummary=0,g_statusRelics=0;
 bool enabled();
 '''
 merchant_main=r'''
@@ -306,7 +301,11 @@ int main(){using namespace remaster;using namespace economy::merchants;
  reset();tick();assert(g_pending.contains("quest:sera_slingshot")); // interrupted queue/load remains eligible
  ItemGiveInfo slingshot{"quest:sera_slingshot",dItemNo_PACHINKO_e};inventory[SLOT_23]=dItemNo_PACHINKO_e;on_give(&slingshot);assert(eventBits.contains(0x4902));
  crystals.insert(1);tick();assert(g_pending.contains("quest:fyrus_bomb_bag"));
- reset();inventory[SLOT_15]=0x70;clothes.insert(1);crystals.insert(2);tick();assert(g_pending.contains("quest:zora_water_bombs")&&g_pending.contains("quest:lakebed_bomblings"));
+ reset();inventory[SLOT_15]=0x70;inventory[SLOT_15+1]=0x70;inventory[SLOT_15+2]=0x70;clothes.insert(1);crystals.insert(2);tick();
+ assert(g_pending.contains("quest:zora_water_bombs")&&g_pending.contains("quest:lakebed_bomblings"));
+ // Even when all 3 bags already hold NORMAL_BOMB, delivering Water Bombs & Bomblings populates dedicated bag slots!
+ ItemGiveInfo wb{"quest:zora_water_bombs",dItemNo_WATER_BOMB_e};on_give(&wb);assert(inventory[SLOT_15+1]==dItemNo_WATER_BOMB_e&&bombNum[1]==bombMax[1]);
+ ItemGiveInfo pb{"quest:lakebed_bomblings",dItemNo_POKE_BOMB_e};on_give(&pb);assert(inventory[SLOT_15+2]==dItemNo_POKE_BOMB_e&&bombNum[2]==bombMax[2]);
  reset();active=false;tick();assert(g_pending.empty()&&resolve(&check,&out)&&out.item==255);
  check={kRelics[2].trade,kRelics[2].reward};assert(resolve(&check,&out)&&out.item==255);active=true;tuning::cfg.merchantRewards=false;assert(resolve(&check,&out)&&out.item==255);
  std::cout<<"Production rewards: preview safety, delayed grants, non-farmable trades, native ownership, quest unlocks and message isolation passed\n";

@@ -11,9 +11,14 @@ namespace remaster::player {
 // Runs once per 30 Hz simulation tick while Link exists.
 ModResult install();
 
-// True while normal gameplay is visible: no pause/menu window, event/cutscene, shop or dialogue.
-// Port of Dawnlight's combat_meter_hud_visible (reference-mods/dawnlight/src/combat_meter.cpp).
+// True while real playable gameplay is active (excludes Boot, File Select, Title Screen F_SP102,
+// stage transitions, pause/menu windows, cutscenes/events, shops, and dialogue).
 bool gameplay_running();
 bool input_allowed();
+
+// Unified L / R trigger hold checks supporting digital buttons, analog trigger lock thresholds,
+// AND keyboard/mouse trigger axes (Aurora maps keyboard L/R to analog triggerLeft/Right = 255).
+bool hold_l();
+bool hold_r();
 
 }  // namespace remaster::player

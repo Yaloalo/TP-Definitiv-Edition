@@ -141,7 +141,21 @@ int unrestricted_items_fallback_new_item_change(daAlink_c* player, u8 selected_s
         return ITEM_PROC_NONE;
     }
 
-    if (player->checkSpinnerRide() || selected_item == dItemNo_BOMB_BAG_LV1_e) {
+    if (player->checkSpinnerRide() ||
+        selected_item == dItemNo_BOMB_BAG_LV1_e ||
+        (player->checkCanoeRide() && player->checkStageName("F_SP127")) ||
+        player->checkCloudSea() ||
+        (player->checkBoardRide() && selected_item != 0x103) ||
+        (player->checkBossRoom() && player->checkDungeonWarpItem(selected_item)) ||
+        (selected_item == dItemNo_DUNGEON_EXIT_e &&
+         (player->checkLv7DungeonShop() ||
+          (player->checkStageName("D_MN07") && fopAcM_isSwitch(player, 0x4D) && !fopAcM_isSwitch(player, 0x18)) ||
+          (player->checkStageName("D_MN10") && fopAcM_GetRoomNo(player) == 15))) ||
+        (player->checkMagneBootsOn() &&
+         selected_item != 0x103 &&
+         !player->checkDrinkBottleItem(selected_item) &&
+         selected_item != dItemNo_HVY_BOOTS_e &&
+         !player->checkBowItem(selected_item))) {
         return ITEM_PROC_NONE;
     }
 
@@ -161,7 +175,11 @@ int unrestricted_items_fallback_new_item_change(daAlink_c* player, u8 selected_s
     // restrictions, but using these two items on Epona is not intended behavior and
     // must remain blocked.
     if (player->checkModeFlg(0x400) &&
-        (selected_item == dItemNo_COPY_ROD_e || daAlink_c::checkFishingRodItem(selected_item)))
+        (selected_item == dItemNo_EMPTY_BOTTLE_e ||
+         selected_item == dItemNo_POKE_BOMB_e ||
+         selected_item == dItemNo_IRONBALL_e ||
+         selected_item == dItemNo_COPY_ROD_e ||
+         daAlink_c::checkFishingRodItem(selected_item)))
     {
         return ITEM_PROC_NONE;
     }
@@ -784,6 +802,7 @@ ModResult install_hook(ModResult result, const char* name) {
 }
 
 ModResult build_panel(ModContext*, UiElementHandle panel, void*, ModError*) {
+    svc_ui->pane_add_section(mod_ctx, panel, "Unrestricted Items");
     UiControlDesc control = UI_CONTROL_DESC_INIT;
     control.kind = UI_CONTROL_TOGGLE;
     control.label = "Enable FPV in Castle Town";
