@@ -65,6 +65,14 @@ bool stage_first_person_enabled() {
 }
 
 bool interior_normal_movement_enabled() {
+    if (!is_active()) return false;
+    auto* link = daAlink_getAlinkActorClass();
+    if (link != nullptr && (link->checkEventRun() || link->checkPlayerDemoMode())) {
+        return false;
+    }
+    if (tuning::get().indoorFullSpeed) {
+        return true;
+    }
     if (!unrestricted_items_enabled()) return false;
     bool enabled = false;
     return g_cvar_interior_normal_movement != 0 &&

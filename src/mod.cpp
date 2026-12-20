@@ -28,6 +28,7 @@
 #include "movement/horse.hpp"
 #include "movement/sprint.hpp"
 #include "movement/quality.hpp"
+#include "pacing/portal_warp.hpp"
 #include "pacing/quality.hpp"
 #include "pacing/transition_diagnostics.hpp"
 #include "pacing/tears.hpp"
@@ -168,6 +169,7 @@ constexpr Installer kInstallers[] = {
     {movement::quality::install, "movement quality"},
     {pacing::diagnostics::install, "Transition diagnostics"},
     {pacing::quality::install, "owned pacing"},
+    {pacing::portal_warp::install, "human portal warping and fast Midna exit"},
     {pacing::tears::install, "Tears of Light"},
     {input::mouse_controls::install, "mouse controls"},
     {hud::install_prompts, "Shared interaction hints"},

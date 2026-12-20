@@ -7,6 +7,7 @@
   "ai_director_models",
   "expanded_stance_ai",
   "item_armor_roles",
+  "pacing_traversal_qol",
   "launch_folder",
   "progression_save_model",
   "flask_callbacks",

@@ -47,6 +47,7 @@ struct Values {
     bool fastClimbing = true;
     bool noMissClimbing = true;
     bool quickTransform = true;
+    bool indoorFullSpeed = true;
     bool humanTurning = true, wolfTurning = true, quickPivots = true;
     int64_t humanTurnSpeedPercent = 200, wolfTurnSpeedPercent = 200;
     bool fastCrawling = true;
@@ -66,6 +67,8 @@ struct Values {
     bool fastTears = true;
     bool skipRupeeCutscenes = true;
     bool noRupeeReturns = true;
+    bool humanPortalWarp = true;
+    bool fastMidnaExit = true;
 
     bool aimingReticle = true;
     bool mouseAim = true;

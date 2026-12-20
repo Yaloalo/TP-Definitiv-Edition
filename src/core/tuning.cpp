@@ -90,6 +90,7 @@ VarSpec g_specs[] = {
     BOOL_VAR(Movement, nullptr, fastClimbing, "Faster climbing and ladders"),
     BOOL_VAR(Movement, nullptr, noMissClimbing, "Remove climbing slip animations"),
     BOOL_VAR(Movement, nullptr, quickTransform, "Quick transform (after Master Sword)"),
+    QUICK_BOOL_VAR(Movement, nullptr, indoorFullSpeed, "Full-speed movement in houses & shops"),
 
     BOOL_VAR(Movement, "Turning & Crawling", humanTurning, "Responsive human turning"),
     PERCENT_SLIDER(Movement, nullptr, humanTurnSpeedPercent, "Human turn speed", 100, 500, 25),
@@ -111,6 +112,8 @@ VarSpec g_specs[] = {
     BOOL_VAR(PacingAndCamera, nullptr, fastTears, "Faster Tears of Light collection"),
     BOOL_VAR(PacingAndCamera, nullptr, skipRupeeCutscenes, "Skip rupee pickup explanations"),
     BOOL_VAR(PacingAndCamera, nullptr, noRupeeReturns, "Never return rupees to chests"),
+    QUICK_BOOL_VAR(PacingAndCamera, nullptr, humanPortalWarp, "Human portal warping (after Master Sword)"),
+    BOOL_VAR(PacingAndCamera, nullptr, fastMidnaExit, "Faster Midna talk appear & exit"),
     QUICK_BOOL_VAR(PacingAndCamera, "Items", unrestrictedItems, "Unrestricted Items"),
 
     BOOL_VAR(PacingAndCamera, "Camera & Aiming", aimingReticle, "Bow and slingshot reticle"),
