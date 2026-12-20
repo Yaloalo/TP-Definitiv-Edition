@@ -7,7 +7,7 @@ if (NOT DEFINED CMAKE_BUILD_TYPE AND NOT DEFINED ENV{CMAKE_BUILD_TYPE})
     set(CMAKE_BUILD_TYPE "RelWithDebInfo" CACHE STRING "Build type")
 endif ()
 
-project(tp_remaster VERSION 0.17.0 LANGUAGES CXX)
+project(tp_remaster VERSION 0.17.1 LANGUAGES CXX)
 
 # Must match the Dusklight release the mod runs on: game structs and symbols are version-specific.
 if (NOT DUSKLIGHT_VERSION)
@@ -28,6 +28,7 @@ add_mod(tp_remaster
             src/core/difficulty.cpp
             src/core/player.cpp
             src/core/hooks.cpp
+            src/debug/sandbox.cpp
             src/progression/rewards.cpp
             src/progression/growth.cpp
             src/progression/pause.cpp
@@ -112,6 +113,8 @@ if (BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING AND NOT MSVC)
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/item_armor_roles_test.py")
     add_test(NAME pacing_traversal_qol
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/pacing_traversal_qol_test.py")
+    add_test(NAME playtest_sandbox
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/sandbox_callbacks_test.py")
     add_test(NAME launch_folder
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/prepare_mods_test.py")
     add_executable(progression_test tests/progression_model.cpp)

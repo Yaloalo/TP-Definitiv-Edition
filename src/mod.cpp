@@ -14,6 +14,7 @@
 #include "combat/techniques.hpp"
 #include "combat/stance.hpp"
 #include "core/difficulty.hpp"
+#include "debug/sandbox.hpp"
 #include "core/player.hpp"
 #include "core/tuning.hpp"
 #include "d/d_com_inf_game.h"
@@ -230,6 +231,10 @@ ModResult build_input_tab(ModContext*, UiWindowHandle, UiElementHandle left, UiE
     return r;
 }
 
+ModResult build_playtest_tab(ModContext*, UiWindowHandle, UiElementHandle left, UiElementHandle, void*, ModError*) {
+    return debug::sandbox::build_controls(left);
+}
+
 void on_settings_closed(ModContext*, UiWindowHandle, void*) {
     g_settingsWindow = 0;
 }
@@ -245,6 +250,7 @@ void open_settings_window(ModContext*, void*) {
         {sizeof(UiTabDesc), "Healing & Economy", build_economy_tab, nullptr, nullptr},
         {sizeof(UiTabDesc), "HUD & Compass", build_hud_tab, nullptr, nullptr},
         {sizeof(UiTabDesc), "Graphics & Input", build_input_tab, nullptr, nullptr},
+        {sizeof(UiTabDesc), "Playtest", build_playtest_tab, nullptr, nullptr},
     };
     UiWindowDesc window = UI_WINDOW_DESC_INIT;
     window.tabs = kTabs;
