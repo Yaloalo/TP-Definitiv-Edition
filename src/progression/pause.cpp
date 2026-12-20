@@ -9,6 +9,7 @@
 #include "economy/merchants.hpp"
 #include "economy/guild_model.hpp"
 #include "progression/treasure_model.hpp"
+#include "combat/armor_roles.hpp"
 #include "combat/ward_model.hpp"
 #include "core/tuning.hpp"
 #include "core/hooks.hpp"
@@ -174,8 +175,7 @@ void draw_post(ModContext*, void* args, void*, void*) {
                 dComIfGs_getItem(SLOT_5, false) == dItemNo_HAWK_EYE_e ? "owned" : "obtain Bow"));
             line(fmt::format("Bomb capacities: {} / {} / {}",
                 dComIfGs_getBombMax(dItemNo_NORMAL_BOMB_e), dComIfGs_getBombMax(dItemNo_WATER_BOMB_e), dComIfGs_getBombMax(dItemNo_POKE_BOMB_e)));
-            line(fmt::format("Magic Armor: {}",
-                dComIfGs_isCollectClothes(2) ? "rechargeable ward; no currency cost" : "not acquired"));
+            line(fmt::format("Tunic: {}", combat::armor_roles::equipped_summary()));
             if (dComIfGs_isCollectClothes(2)) {
                 line(fmt::format("Ward: {}/{} charges   Damage reduction: {}%",
                     m.wardCharges, combat::ward::capacity(m), int((1.0f - combat::ward::damage_scale(m)) * 100 + 0.5f)), subCol);

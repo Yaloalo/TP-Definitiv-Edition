@@ -1,4 +1,5 @@
 #include "combat/stamina.hpp"
+#include "combat/armor_roles.hpp"
 #include "core/hooks.hpp"
 #include "combat/manual_shield.hpp"
 #include "combat/techniques.hpp"
@@ -206,7 +207,8 @@ void charge_post(ModContext*, void*, void* retval, void* what) {
 void on_roll_post(ModContext*, void* args, void* retval, void* what) {
     auto* link = mods::arg<daAlink_c*>(args, 0);
     if (succeeded(retval) && link != nullptr && link->doTrigger()) {
-        spend(tuning::get().costRoll, static_cast<const char*>(what));
+        spend(armor_roles::adjust_dodge_cost(link, tuning::get().costRoll),
+              static_cast<const char*>(what));
     }
 }
 
@@ -217,8 +219,12 @@ ModResult add_charge(HookPostFn fn, const char* what) {
     return mods::hook::add_post<Hook>(fn, &options);
 }
 
-void on_targeted_dodge_post(ModContext* ctx, void* args, void* result, void* what) {
-    charge_post<&tuning::Values::costSidestep>(ctx, args, result, what);
+void on_targeted_dodge_post(ModContext*, void* args, void* result, void* what) {
+    if (succeeded(result)) {
+        auto* link = mods::arg<daAlink_c*>(args, 0);
+        spend(armor_roles::adjust_dodge_cost(link, tuning::get().costSidestep),
+              static_cast<const char*>(what));
+    }
 }
 
 void finish_charge_post(ModContext*, void* args, void* result, void*) {
@@ -297,8 +303,9 @@ void tick(daAlink_c* link) {
     ++g_model.ticksSinceSpend;
     const float sinceSpendMs = static_cast<float>(g_model.ticksSinceSpend) * kTickSeconds * 1000.0f;
     if (sinceSpendMs >= static_cast<float>(values.staminaRegenDelayMs)) {
-        g_model.current = std::min(maximum(),
-            g_model.current + static_cast<float>(values.staminaRegenPerSecond) * kTickSeconds);
+        const float regenRate = static_cast<float>(values.staminaRegenPerSecond) *
+                                armor_roles::stamina_regen_scale(link);
+        g_model.current = std::min(maximum(), g_model.current + regenRate * kTickSeconds);
     }
     if (g_model.exhausted &&
         g_model.current >= maximum() * static_cast<float>(values.exhaustionRecoverPercent) / 100.0f) {

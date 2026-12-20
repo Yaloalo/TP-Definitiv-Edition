@@ -81,6 +81,8 @@ struct Values {
     bool manualShield = true;
     bool combatTechniques = true;
     bool hiddenStance = true;
+    bool combatItemRoles = true;
+    bool armorRoles = true;
     int64_t bokoblinStance = 55, lizalfosStance = 65, dynalfosStance = 85, darknutStance = 100;
     int64_t parryWindowTicks = 6;
     int64_t heavyControllerButton = 9; // SDL3: Xbox LB=9, RB=10, L3=7, R3=8

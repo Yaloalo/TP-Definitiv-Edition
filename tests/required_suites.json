@@ -6,6 +6,7 @@
   "combat_stance",
   "ai_director_models",
   "expanded_stance_ai",
+  "item_armor_roles",
   "launch_folder",
   "progression_save_model",
   "flask_callbacks",

@@ -178,6 +178,7 @@ struct e_dn_class {
     struct { s16 y = 0; } field_0x724;
     struct { struct { s16 y = 0; } mHitDirection; } at_info;
     Sphere cc_sph[3];
+    Sphere tate_sph;
 };
 struct e_mf_class {
     fopEn_enemy_c actor;
@@ -190,6 +191,7 @@ struct e_mf_class {
     struct { s16 y = 0; } field_0x704;
     struct { struct { s16 y = 0; } mHitDirection; } mAtInfo;
     Sphere field_0xa7c[3];
+    Sphere field_0xf5c;
 };
 struct daB_TN_c : fopEn_enemy_c {
     enum {
@@ -224,6 +226,12 @@ struct Values {
 const Values& get() { return v; }
 }
 namespace ai::director { void notify_deleted(const fopAc_ac_c* a) { if (a) g_deletedIds.push_back(a->id); } }
+namespace combat::item_roles {
+struct Spec { float stanceImpact = 0; bool breaksArmorGuard = false, interruptsWindup = false, grantsHeadLockOpening = false; };
+struct Eval { bool accepted = false; uint64_t syntheticSerial = 0; Spec spec{}; };
+Eval evaluate_hit(const fopAc_ac_c*, dCcD_GObjInf*) { return {}; }
+void notify_deleted(const fopAc_ac_c*) {}
+}
 namespace combat::attack_context {
 uint64_t attack_serial() { return g_serial; }
 float melee_impact_for(daAlink_c*) { return g_impact; }
@@ -233,7 +241,7 @@ constexpr s16 kLizardAttack0 = 4, kLizardAttack = 5, kLizardTailAttack = 6, kLiz
 constexpr s16 kLizardDrawback = 12, kLizardWolfBite = 13, kLizardSmallDamage = 20, kLizardBigDamage = 21, kLizardFirstTransition = 23;
 struct Entry { fopAc_ac_c* actor = nullptr; State state; uint64_t lastParry = 0, attackingBash = 0; uint32_t bashFrame = 0; };
 std::map<fpc_ProcID, Entry> g_states;
-struct Contact { fopAc_ac_c* actor = nullptr; uint64_t serial = 0; float impact = 0; bool bash = false, attacking = false; };
+struct Contact { fopAc_ac_c* actor = nullptr; uint64_t serial = 0; float impact = 0; bool bash = false, attacking = false, itemHit = false, breaksArmorGuard = false, interruptsWindup = false, grantsHeadLock = false; };
 std::vector<Contact> g_dnContacts, g_mfContacts, g_tnContacts;
 """
     + "".join(

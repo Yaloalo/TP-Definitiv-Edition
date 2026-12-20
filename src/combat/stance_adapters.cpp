@@ -7,6 +7,7 @@
 #include "SSystem/SComponent/c_counter.h"
 #include "ai/director.hpp"
 #include "combat/attack_context.hpp"
+#include "combat/item_roles.hpp"
 #include "combat/stance_model.hpp"
 #include "core/player.hpp"
 #include "core/tuning.hpp"
@@ -56,6 +57,10 @@ struct Contact {
     float impact = 0.0f;
     bool bash = false;
     bool attacking = false;
+    bool itemHit = false;
+    bool breaksArmorGuard = false;
+    bool interruptsWindup = false;
+    bool grantsHeadLock = false;
 };
 
 std::vector<Contact> g_dnContacts;
@@ -162,15 +167,34 @@ HookAction before_dn_damage(ModContext*, void* args, void*, void*) {
             break;
         }
     }
-    if (owner != link || !melee_sword_or_shield(collider)) return HOOK_CONTINUE;
-
-    g_dnContacts.back() = {
-        &dn->actor,
-        attack_context::attack_serial(),
-        attack_context::melee_impact_for(link),
-        collider->ChkAtType(AT_TYPE_SHIELD_ATTACK) != 0,
-        dn_attacking_action(dn->action),
-    };
+    if (!collider && dn->tate_sph.ChkTgHit() != 0) {
+        collider = static_cast<dCcD_GObjInf*>(dn->tate_sph.GetTgHitObj());
+        owner = dn->tate_sph.GetTgHitAc();
+    }
+    if (owner == link && melee_sword_or_shield(collider)) {
+        g_dnContacts.back() = {
+            &dn->actor,
+            attack_context::attack_serial(),
+            attack_context::melee_impact_for(link),
+            collider->ChkAtType(AT_TYPE_SHIELD_ATTACK) != 0,
+            dn_attacking_action(dn->action),
+        };
+        return HOOK_CONTINUE;
+    }
+    const auto itemEval = item_roles::evaluate_hit(&dn->actor, collider);
+    if (itemEval.accepted) {
+        g_dnContacts.back() = {
+            &dn->actor,
+            itemEval.syntheticSerial,
+            itemEval.spec.stanceImpact,
+            false,
+            dn_attacking_action(dn->action),
+            true,
+            itemEval.spec.breaksArmorGuard,
+            itemEval.spec.interruptsWindup,
+            itemEval.spec.grantsHeadLockOpening,
+        };
+    }
     return HOOK_CONTINUE;
 }
 
@@ -179,10 +203,12 @@ void after_dn_damage(ModContext*, void* args, void*, void*) {
     const Contact hit = g_dnContacts.back();
     g_dnContacts.pop_back();
     auto* dn = mods::arg<e_dn_class*>(args, 0);
+    const bool dnShieldSmash = hit.itemHit && hit.breaksArmorGuard && dn->action == 7;
     if (!active() || !dn || hit.actor != &dn->actor || hit.impact <= 0.0f ||
-        dn->actor.health <= 1 || dn->invulnerability_timer <= 0 ||
-        (dn->action != kLizardDrawback && dn->action != kLizardSmallDamage &&
-         dn->action != kLizardBigDamage)) {
+        dn->actor.health <= 1 ||
+        (!dnShieldSmash && (dn->invulnerability_timer <= 0 ||
+         (dn->action != kLizardDrawback && dn->action != kLizardSmallDamage &&
+          dn->action != kLizardBigDamage)))) {
         return;
     }
 
@@ -196,10 +222,15 @@ void after_dn_damage(ModContext*, void* args, void*, void*) {
 
     if (broken) {
         dn_break_stance(dn);
-    } else if (hit.bash && tuning::get().combatTechniques && entry.lastParry != hit.serial) {
+    } else if (hit.itemHit && (dnShieldSmash || hit.grantsHeadLock ||
+                               (hit.attacking && hit.interruptsWindup))) {
+        dn->at_info.mHitDirection.y = fopAcM_searchPlayerAngleY(&dn->actor);
+        dn_parry_drawback(dn);
+    } else if (!hit.itemHit && hit.bash && tuning::get().combatTechniques &&
+               entry.lastParry != hit.serial) {
         // Reserve the Helm Splitter drawback opening for an actual timed parry.
         dn_force_flinch(dn);
-    } else if (dn->action == kLizardBigDamage) {
+    } else if (!hit.itemHit && dn->action == kLizardBigDamage) {
         // Stance owns knockdown on non-lethal sword finishers.
         dn_force_flinch(dn);
     }
@@ -210,6 +241,7 @@ HookAction deleted_dn(ModContext*, void* args, void*, void*) {
     if (dn) {
         g_states.erase(fopAcM_GetID(&dn->actor));
         ai::director::notify_deleted(&dn->actor);
+        item_roles::notify_deleted(&dn->actor);
     }
     return HOOK_CONTINUE;
 }
@@ -296,15 +328,34 @@ HookAction before_mf_damage(ModContext*, void* args, void*, void*) {
             break;
         }
     }
-    if (owner != link || !melee_sword_or_shield(collider)) return HOOK_CONTINUE;
-
-    g_mfContacts.back() = {
-        &mf->actor,
-        attack_context::attack_serial(),
-        attack_context::melee_impact_for(link),
-        collider->ChkAtType(AT_TYPE_SHIELD_ATTACK) != 0,
-        mf_attacking_action(mf->mAction),
-    };
+    if (!collider && mf->field_0xf5c.ChkTgHit() != 0) {
+        collider = static_cast<dCcD_GObjInf*>(mf->field_0xf5c.GetTgHitObj());
+        owner = mf->field_0xf5c.GetTgHitAc();
+    }
+    if (owner == link && melee_sword_or_shield(collider)) {
+        g_mfContacts.back() = {
+            &mf->actor,
+            attack_context::attack_serial(),
+            attack_context::melee_impact_for(link),
+            collider->ChkAtType(AT_TYPE_SHIELD_ATTACK) != 0,
+            mf_attacking_action(mf->mAction),
+        };
+        return HOOK_CONTINUE;
+    }
+    const auto itemEval = item_roles::evaluate_hit(&mf->actor, collider);
+    if (itemEval.accepted) {
+        g_mfContacts.back() = {
+            &mf->actor,
+            itemEval.syntheticSerial,
+            itemEval.spec.stanceImpact,
+            false,
+            mf_attacking_action(mf->mAction),
+            true,
+            itemEval.spec.breaksArmorGuard,
+            itemEval.spec.interruptsWindup,
+            itemEval.spec.grantsHeadLockOpening,
+        };
+    }
     return HOOK_CONTINUE;
 }
 
@@ -313,10 +364,12 @@ void after_mf_damage(ModContext*, void* args, void*, void*) {
     const Contact hit = g_mfContacts.back();
     g_mfContacts.pop_back();
     auto* mf = mods::arg<e_mf_class*>(args, 0);
+    const bool mfShieldSmash = hit.itemHit && hit.breaksArmorGuard && mf->mAction == 7;
     if (!active() || !mf || hit.actor != &mf->actor || hit.impact <= 0.0f ||
-        mf->actor.health <= 1 || mf->field_0x6c8 <= 0 ||
-        (mf->mAction != kLizardDrawback && mf->mAction != kLizardSmallDamage &&
-         mf->mAction != kLizardBigDamage)) {
+        mf->actor.health <= 1 ||
+        (!mfShieldSmash && (mf->field_0x6c8 <= 0 ||
+         (mf->mAction != kLizardDrawback && mf->mAction != kLizardSmallDamage &&
+          mf->mAction != kLizardBigDamage)))) {
         return;
     }
 
@@ -330,9 +383,14 @@ void after_mf_damage(ModContext*, void* args, void*, void*) {
 
     if (broken) {
         mf_break_stance(mf);
-    } else if (hit.bash && tuning::get().combatTechniques && entry.lastParry != hit.serial) {
+    } else if (hit.itemHit && (mfShieldSmash || hit.grantsHeadLock ||
+                               (hit.attacking && hit.interruptsWindup))) {
+        mf->mAtInfo.mHitDirection.y = fopAcM_searchPlayerAngleY(&mf->actor);
+        mf_parry_drawback(mf);
+    } else if (!hit.itemHit && hit.bash && tuning::get().combatTechniques &&
+               entry.lastParry != hit.serial) {
         mf_force_flinch(mf);
-    } else if (mf->mAction == kLizardBigDamage) {
+    } else if (!hit.itemHit && mf->mAction == kLizardBigDamage) {
         mf_force_flinch(mf);
     }
 }
@@ -342,6 +400,7 @@ HookAction deleted_mf(ModContext*, void* args, void*, void*) {
     if (mf) {
         g_states.erase(fopAcM_GetID(&mf->actor));
         ai::director::notify_deleted(&mf->actor);
+        item_roles::notify_deleted(&mf->actor);
     }
     return HOOK_CONTINUE;
 }
@@ -408,15 +467,30 @@ HookAction before_tn_damage(ModContext*, void* args, void*, void*) {
             owner = tn->mSphB[i].GetTgHitAc();
         }
     }
-    if (owner != link || !melee_sword_or_shield(collider)) return HOOK_CONTINUE;
-
-    g_tnContacts.back() = {
-        tn,
-        attack_context::attack_serial(),
-        attack_context::melee_impact_for(link),
-        collider->ChkAtType(AT_TYPE_SHIELD_ATTACK) != 0,
-        tn_attacking_action(tn->mActionMode1),
-    };
+    if (owner == link && melee_sword_or_shield(collider)) {
+        g_tnContacts.back() = {
+            tn,
+            attack_context::attack_serial(),
+            attack_context::melee_impact_for(link),
+            collider->ChkAtType(AT_TYPE_SHIELD_ATTACK) != 0,
+            tn_attacking_action(tn->mActionMode1),
+        };
+        return HOOK_CONTINUE;
+    }
+    const auto itemEval = item_roles::evaluate_hit(tn, collider);
+    if (itemEval.accepted) {
+        g_tnContacts.back() = {
+            tn,
+            itemEval.syntheticSerial,
+            itemEval.spec.stanceImpact,
+            false,
+            tn_attacking_action(tn->mActionMode1),
+            true,
+            itemEval.spec.breaksArmorGuard,
+            itemEval.spec.interruptsWindup,
+            itemEval.spec.grantsHeadLockOpening,
+        };
+    }
     return HOOK_CONTINUE;
 }
 
@@ -449,13 +523,26 @@ void after_tn_damage(ModContext*, void* args, void*, void*) {
         entry.bashFrame = g_Counter.mCounter0;
     }
 
-    // Blocked strikes still apply meaningful posture pressure (65%) so committed Heavy Attacks
-    // and Guard Counters can crack Darknut's guard, while clean hits apply 100%.
-    const float effectiveImpact = guardedReaction ? hit.impact * 0.65f : hit.impact;
+    // Blocked sword strikes apply 65% posture pressure; armor-breaking items (Ball & Chain,
+    // Bombs, Clawshot) deal full 100% posture pressure and force guard openings!
+    const float effectiveImpact =
+        (guardedReaction && !(hit.itemHit && hit.breaksArmorGuard)) ? hit.impact * 0.65f : hit.impact;
     const bool broken = entry.state.contact(hit.serial, effectiveImpact, tn_resistance(tn));
     if (broken) {
         tn_break_stance(tn);
-    } else if (hit.bash && tuning::get().combatTechniques && entry.lastParry != hit.serial &&
+    } else if (hit.itemHit && hit.breaksArmorGuard) {
+        if (tn->mActionMode1 < daB_TN_c::ACT_CHANGEDEMO) {
+            tn->mTimer12 = std::max<u8>(tn->mTimer12, 60);
+            tn->field_0xaa8 = true;
+            tn->setActionMode(daB_TN_c::ACT_GUARDH, daB_TN_c::ACTION2_0_e);
+        } else {
+            tn->setActionMode(daB_TN_c::ACT_GUARDL, daB_TN_c::ACTION2_10_e);
+        }
+    } else if (hit.itemHit && hit.attacking && hit.interruptsWindup &&
+               tn->mActionMode1 < daB_TN_c::ACT_CHANGEDEMO) {
+        tn->mTimer12 = std::max<u8>(tn->mTimer12, 35);
+    } else if (!hit.itemHit && hit.bash && tuning::get().combatTechniques &&
+               entry.lastParry != hit.serial &&
                tn->mActionMode1 == daB_TN_c::ACT_GUARDH) {
         // Reserve the Armored Darknut guard-damage Helm Splitter lock for timed parries.
         tn->field_0xaa8 = false;
@@ -467,6 +554,7 @@ HookAction deleted_tn(ModContext*, void* args, void*, void*) {
     if (tn) {
         g_states.erase(fopAcM_GetID(tn));
         ai::director::notify_deleted(tn);
+        item_roles::notify_deleted(tn);
     }
     return HOOK_CONTINUE;
 }

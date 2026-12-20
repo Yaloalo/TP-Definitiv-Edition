@@ -30,6 +30,7 @@ const char* button_label(GcButton b){switch(b){case GcButton::A:return "A";case 
 }
 namespace remaster::progression{Model state;bool valid=true;bool ready(){return valid;}Model& model(){return state;}}
 namespace remaster::economy::merchants{bool reward_owned(const Relic&){return true;}}
+namespace remaster::combat::armor_roles{const char* equipped_summary(){return "Hero's Clothes (+20% stamina regen, -20% dodge cost)";}}
 namespace remaster::progression::collections{int pairs(){return 12;}int souls(){return 60;}}
 namespace remaster::progression::growth{bool ensure(){return active&&remaster::progression::ready();}bool allocate(bool s){return ensure()&&remaster::progression::model().allocate(s);}}
 namespace remaster::tuning{struct Values{int staminaMax=100,flaskStartingCharges=3,flaskMaximumCharges=8,flaskHealingHearts=3;}cfg;auto& get(){return cfg;}}

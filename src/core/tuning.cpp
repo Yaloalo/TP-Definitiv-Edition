@@ -63,6 +63,8 @@ VarSpec g_specs[] = {
     QUICK_BOOL_VAR(Combat, "Combat Techniques & Stance", manualShield, "Manual shield (hold R; R + B parry/bash)"),
     QUICK_BOOL_VAR(Combat, nullptr, combatTechniques, "Heavy attacks, guard counters & Great Spin"),
     QUICK_BOOL_VAR(Combat, nullptr, hiddenStance, "Hidden enemy stance & timed parries"),
+    QUICK_BOOL_VAR(Combat, nullptr, combatItemRoles, "Combat item posture & armor-breaking roles"),
+    QUICK_BOOL_VAR(Combat, nullptr, armorRoles, "Distinct Hero, Zora & Magic Armor roles"),
     INT_VAR(Combat, nullptr, bokoblinStance, "Sturdy Bokoblin stance", 25, 150, 5, nullptr),
     INT_VAR(Combat, nullptr, lizalfosStance, "Lizalfos stance", 25, 180, 5, nullptr),
     INT_VAR(Combat, nullptr, dynalfosStance, "Dynalfos stance", 30, 220, 5, nullptr),

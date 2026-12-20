@@ -1,4 +1,5 @@
 #include "combat/stance.hpp"
+#include "combat/item_roles.hpp"
 #include "combat/stance_adapters.hpp"
 #include "combat/stance_model.hpp"
 #include "combat/techniques.hpp"
@@ -139,6 +140,7 @@ HookAction deleted(ModContext*, void* args, void*, void*) {
     if (actor) {
         g_states.erase(fopAcM_GetID(actor));
         ai::director::notify_deleted(actor);
+        item_roles::notify_deleted(actor);
     }
     return HOOK_CONTINUE;
 }
@@ -175,8 +177,19 @@ bool parry(fopAc_ac_c* attacker, daAlink_c* link) {
     }
     return true;
 }
+void apply_item_pressure(daE_OC_c* actor, uint64_t serial, float impact, bool grantHeadLock) {
+    if (!eligible(actor) || impact <= 0.0f) return;
+    const bool broken = state_for(actor).contact(serial, impact, resistance_for(actor));
+    if (broken) {
+        break_stance(actor);
+    } else if (grantHeadLock && actor->mActionMode == kDamage) {
+        actor->setActionMode(kDamage, 3);
+        actor->onHeadLockFlg();
+    }
+}
 void tick() {
     adapters::tick();
+    item_roles::tick();
     if (!active()) { g_states.clear(); return; }
     if (!player::input_allowed()) return;
     for (auto it = g_states.begin(); it != g_states.end();) {
@@ -184,12 +197,13 @@ void tick() {
         else { it->second.state.tick(); ++it; }
     }
 }
-void reset() { g_states.clear(); g_contacts.clear(); adapters::reset(); }
+void reset() { g_states.clear(); g_contacts.clear(); adapters::reset(); item_roles::reset(); }
 ModResult install() {
     auto r = mods::hook::add_pre<hooks::BokoblinDamage>(before_damage);
     if (r == MOD_OK) r = mods::hook::add_post<hooks::BokoblinDamage>(after_damage);
     if (r == MOD_OK) r = mods::hook::add_pre<DeleteBokoblin>(deleted);
     if (r == MOD_OK) r = adapters::install();
+    if (r == MOD_OK) r = item_roles::install();
     if (r == MOD_OK) r = svc_save->observe_saves(mod_ctx, loaded, loaded, nullptr, nullptr, nullptr);
     return r;
 }

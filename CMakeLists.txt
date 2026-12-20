@@ -7,7 +7,7 @@ if (NOT DEFINED CMAKE_BUILD_TYPE AND NOT DEFINED ENV{CMAKE_BUILD_TYPE})
     set(CMAKE_BUILD_TYPE "RelWithDebInfo" CACHE STRING "Build type")
 endif ()
 
-project(tp_remaster VERSION 0.15.0 LANGUAGES CXX)
+project(tp_remaster VERSION 0.16.0 LANGUAGES CXX)
 
 # Must match the Dusklight release the mod runs on: game structs and symbols are version-specific.
 if (NOT DUSKLIGHT_VERSION)
@@ -49,6 +49,8 @@ add_mod(tp_remaster
             src/combat/ward.cpp
             src/combat/stamina.cpp
             src/combat/attack_context.cpp
+            src/combat/armor_roles.cpp
+            src/combat/item_roles.cpp
             src/combat/techniques.cpp
             src/combat/stance.cpp
             src/combat/stance_adapters.cpp
@@ -105,6 +107,8 @@ if (BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING AND NOT MSVC)
     add_test(NAME ai_director_models COMMAND ai_director_models_test)
     add_test(NAME expanded_stance_ai
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/expanded_stance_ai_test.py")
+    add_test(NAME item_armor_roles
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/item_armor_roles_test.py")
     add_test(NAME launch_folder
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/prepare_mods_test.py")
     add_executable(progression_test tests/progression_model.cpp)

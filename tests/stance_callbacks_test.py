@@ -78,6 +78,7 @@ namespace remaster {
  namespace combat::techniques{enum class Attack{Ordinary,Heavy,GuardCounter};Attack attack=Attack::Ordinary;uint64_t serial=1;
  Attack current_attack(daAlink_c*){return attack;}uint64_t attack_serial(){return serial;}}
  namespace ai::director{void notify_deleted(const fopAc_ac_c*){}}
+ namespace combat::item_roles{void notify_deleted(const fopAc_ac_c*){}void tick(){}void reset(){}}
  namespace combat::stance {
  namespace adapters{bool owns(fopAc_ac_c*){return false;}bool parry(fopAc_ac_c*,daAlink_c*){return false;}void tick(){}void reset(){}}
  constexpr int kAttack=4,kDamage=5,kDown=6,kLastOrdinary=8;

@@ -5,6 +5,7 @@
 #include <vector>
 #include "core/hooks.hpp"
 
+#include "combat/armor_roles.hpp"
 #include "combat/dodge.hpp"
 #include "combat/ward.hpp"
 #include "combat/stamina.hpp"
@@ -96,8 +97,10 @@ HookAction on_set_damage_pre(ModContext*, void* args, void*, void*) {
     resources::ammo::damage_received();
     ward::damage_received();
     const float protection=ward::absorb(link);
+    const BOOL zoraHit = mods::arg<BOOL>(args, 2);
+    const float tunicScale = armor_roles::damage_scale(link, zoraHit != 0);
     // Protection never reduces a hit to zero and costs one finite ward charge.
-    amount = std::max(1, static_cast<int>(std::ceil(static_cast<float>(amount) * scale * protection)));
+    amount = std::max(1, static_cast<int>(std::ceil(static_cast<float>(amount) * scale * protection * tunicScale)));
     if(link && link->checkMagicArmorWearAbility()) {
         // Retain native reactions/flags, but own final armor damage even if a
         // launcher/other mod selected the native double-defense preset.

@@ -1,5 +1,6 @@
 #include "movement/traversal.hpp"
 
+#include "combat/armor_roles.hpp"
 #include "combat/stamina.hpp"
 #include "core/player.hpp"
 #include "core/tuning.hpp"
@@ -50,7 +51,11 @@ void tick(daAlink_c* link) {
     if (is_climb_move(link->mProcID)) {
         combat::stamina::drain(static_cast<float>(values.climbCostPerSecond) * kTickSeconds, "climb");
     } else if (is_swim_dash(link)) {
-        combat::stamina::drain(static_cast<float>(values.swimDashCostPerSecond) * kTickSeconds, "swim dash");
+        const float cost = static_cast<float>(values.swimDashCostPerSecond) *
+                           combat::armor_roles::swim_dash_cost_scale(link) * kTickSeconds;
+        if (cost > 0.0f) {
+            combat::stamina::drain(cost, "swim dash");
+        }
     }
 }
 
