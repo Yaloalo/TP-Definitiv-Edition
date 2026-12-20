@@ -4,6 +4,8 @@
   "manual_shield",
   "combat_techniques",
   "combat_stance",
+  "ai_director_models",
+  "expanded_stance_ai",
   "launch_folder",
   "progression_save_model",
   "flask_callbacks",

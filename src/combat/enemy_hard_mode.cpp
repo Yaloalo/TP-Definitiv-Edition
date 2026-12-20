@@ -2,6 +2,7 @@
 // Source commit: 9bb214d47617c9bc295d22facf36c35d17661e5a.
 // Adapted to the Definitive Overhaul game mode, shared hooks and tuning.
 #include "enemy_hard_mode.hpp"
+#include "ai/director.hpp"
 #include "core/hooks.hpp"
 #include "combat/stance.hpp"
 #include "combat/techniques.hpp"
@@ -148,7 +149,7 @@ void arm_normal_finisher_knockdown(fopAc_ac_c* enemy, dCcD_GObjInf* collider) {
 
 HookAction before_normal_finisher_hit(ModContext*, void* args, void*, void*) {
     auto* enemy = mods::arg<fopAc_ac_c*>(args, 0);
-    if (stance::owns_bokoblin(enemy)) return HOOK_CONTINUE;
+    if (stance::owns_stance(enemy)) return HOOK_CONTINUE;
     auto* attack = mods::arg<dCcU_AtInfo*>(args, 1);
     auto* step = current_enemy_slow_step();
     if (step == nullptr || step->actor != enemy || step->profile == nullptr ||
@@ -199,7 +200,7 @@ void shorten_attack_interval(EnemySlowStep& step) {
     case fpcNm_B_TN_e:
         {
             auto& actor = *static_cast<daB_TN_c*>(step.actor);
-            shorten_timer(actor.mTimer3);
+            if (!ai::director::manages(&actor)) shorten_timer(actor.mTimer3);
             if (actor.mActionMode1 == daB_TN_c::ACT_ATTACKH ||
                 actor.mActionMode1 == daB_TN_c::ACT_ATTACKL ||
                 actor.mActionMode1 == daB_TN_c::ACT_GUARDH ||
@@ -211,7 +212,7 @@ void shorten_attack_interval(EnemySlowStep& step) {
     case fpcNm_E_OC_e:
         {
             auto& actor = *static_cast<daE_OC_c*>(step.actor);
-            if (stance::owns_bokoblin(&actor)) break;
+            if (stance::owns_bokoblin(&actor) || ai::director::manages(&actor)) break;
             shorten_timer(actor.field_0x6c0);
             shorten_timer(actor.field_0x6c2);
             shorten_timer(actor.field_0x6c4);
@@ -249,14 +250,14 @@ void shorten_attack_interval(EnemySlowStep& step) {
     case fpcNm_E_DN_e: {
         auto& actor = *reinterpret_cast<e_dn_class*>(step.actor);
         shorten_timer(actor.timer[0]);
-        shorten_timer(actor.timer[2]);
+        if (!ai::director::manages(&actor.actor)) shorten_timer(actor.timer[2]);
         shorten_timer(actor.unk_timer_1);
         break;
     }
     case fpcNm_E_MF_e: {
         auto& actor = *reinterpret_cast<e_mf_class*>(step.actor);
         shorten_timer(actor.field_0x6c0[0]);
-        shorten_timer(actor.field_0x6c0[2]);
+        if (!ai::director::manages(&actor.actor)) shorten_timer(actor.field_0x6c0[2]);
         shorten_timer(actor.field_0x6c0[3]);
         break;
     }
@@ -536,6 +537,7 @@ void finish_enemy_hard_mode(EnemySlowStep& step) {
         }
     } else if (step.profile->name == fpcNm_E_DN_e) {
         auto& actor = *reinterpret_cast<e_dn_class*>(step.actor);
+        if (stance::owns_stance(&actor.actor)) return; // retain the native punish window
         if (step.action == kLizardDamageAction && step.subaction == 2 &&
             actor.action == kLizardDamageAction && actor.mode == 3 && actor.actor.health > 0)
         {

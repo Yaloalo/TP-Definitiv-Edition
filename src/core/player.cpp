@@ -1,6 +1,8 @@
 #include "core/player.hpp"
 #include "core/hooks.hpp"
 
+#include "ai/director.hpp"
+#include "combat/attack_context.hpp"
 #include "combat/dodge.hpp"
 #include "combat/ward.hpp"
 #include "combat/stamina.hpp"
@@ -36,6 +38,8 @@ void on_execute_post(ModContext*, void* args, void*, void*) {
     }
     progression::growth::tick();
     healing::tick(link);
+    combat::attack_context::tick(link);
+    ai::director::tick(link);
     resources::ammo::tick(link);
     combat::ward::tick(link);
     economy::merchants::tick();

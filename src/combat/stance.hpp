@@ -7,6 +7,7 @@ ModResult install();
 void reset();
 void tick();
 bool owns_bokoblin(fopAc_ac_c* actor);
-// Returns true only when the first supported adapter accepted an actual melee parry.
+bool owns_stance(fopAc_ac_c* actor);
+// Returns true only when a supported stance adapter accepted an actual melee parry.
 bool parry(fopAc_ac_c* attacker, daAlink_c* link);
 }

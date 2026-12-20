@@ -1,6 +1,8 @@
 #include <cstring>
 #include <fmt/format.h>
 
+#include "ai/director.hpp"
+#include "combat/attack_context.hpp"
 #include "combat/damage.hpp"
 #include "combat/ward.hpp"
 #include "progression/treasures.hpp"
@@ -89,7 +91,9 @@ void reset_runtime_state() {
     economy::conversations::reset_state();
     combat::stamina::reset();
     combat::dodge::reset();
+    combat::attack_context::reset();
     combat::stance::reset();
+    ai::director::reset();
     combat::ward::reset();
     combat::techniques::reset();
     combat::enemies::reset_enemy_slow_motion();
@@ -152,6 +156,7 @@ constexpr Installer kInstallers[] = {
     {combat::stamina::install, "stamina"},
     {combat::techniques::install, "heavy attacks and guard counters"},
     {combat::stance::install, "hidden enemy stance"},
+    {ai::director::install, "shared enemy AI director"},
     {combat::dodge::install, "dodge"},
     {combat::manual_shield::install, "manual shield"},
     {combat::enemies::initialize_enemy_slow_motion, "enemy timing"},

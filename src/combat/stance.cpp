@@ -1,6 +1,8 @@
 #include "combat/stance.hpp"
+#include "combat/stance_adapters.hpp"
 #include "combat/stance_model.hpp"
 #include "combat/techniques.hpp"
+#include "ai/director.hpp"
 #include "core/hooks.hpp"
 #include "core/player.hpp"
 #include "core/tuning.hpp"
@@ -134,7 +136,10 @@ void after_damage(ModContext*, void* args, void*, void*) {
 }
 HookAction deleted(ModContext*, void* args, void*, void*) {
     auto* actor = mods::arg<daE_OC_c*>(args, 0);
-    if (actor) g_states.erase(fopAcM_GetID(actor));
+    if (actor) {
+        g_states.erase(fopAcM_GetID(actor));
+        ai::director::notify_deleted(actor);
+    }
     return HOOK_CONTINUE;
 }
 void loaded(ModContext*, uint32_t, void*) { reset(); }
@@ -142,7 +147,11 @@ void loaded(ModContext*, uint32_t, void*) { reset(); }
 bool owns_bokoblin(fopAc_ac_c* actor) {
     return active() && actor && fopAcM_GetName(actor) == fpcNm_E_OC_e;
 }
+bool owns_stance(fopAc_ac_c* actor) {
+    return owns_bokoblin(actor) || adapters::owns(actor);
+}
 bool parry(fopAc_ac_c* attacker, daAlink_c* link) {
+    if (adapters::parry(attacker, link)) return true;
     if (!tuning::get().combatTechniques || !owns_bokoblin(attacker) || !link || link->checkWolf()) return false;
     auto* actor = static_cast<daE_OC_c*>(attacker);
     if (!player::input_allowed() || !actor->mpMorf || actor->health <= 1 || actor->checkCutDownHitFlg()) return false;
@@ -167,6 +176,7 @@ bool parry(fopAc_ac_c* attacker, daAlink_c* link) {
     return true;
 }
 void tick() {
+    adapters::tick();
     if (!active()) { g_states.clear(); return; }
     if (!player::input_allowed()) return;
     for (auto it = g_states.begin(); it != g_states.end();) {
@@ -174,11 +184,12 @@ void tick() {
         else { it->second.state.tick(); ++it; }
     }
 }
-void reset() { g_states.clear(); g_contacts.clear(); }
+void reset() { g_states.clear(); g_contacts.clear(); adapters::reset(); }
 ModResult install() {
     auto r = mods::hook::add_pre<hooks::BokoblinDamage>(before_damage);
     if (r == MOD_OK) r = mods::hook::add_post<hooks::BokoblinDamage>(after_damage);
     if (r == MOD_OK) r = mods::hook::add_pre<DeleteBokoblin>(deleted);
+    if (r == MOD_OK) r = adapters::install();
     if (r == MOD_OK) r = svc_save->observe_saves(mod_ctx, loaded, loaded, nullptr, nullptr, nullptr);
     return r;
 }
