@@ -125,6 +125,7 @@ run(
 #include <cstdint>
 #include <map>
 #include <vector>
+#include "combat/role_models.hpp"
 #include "combat/stance_model.hpp"
 using s16 = short;
 using s8 = signed char;
@@ -160,6 +161,7 @@ struct Sphere {
     dCcD_GObjInf* obj = &g_col;
     fopAc_ac_c* owner = nullptr;
     int ChkTgHit() { return hit ? 1 : 0; }
+    void ClrTgHit() { hit = false; }
     dCcD_GObjInf* GetTgHitObj() { return obj; }
     fopAc_ac_c* GetTgHitAc() { return owner; }
 };
@@ -227,9 +229,8 @@ const Values& get() { return v; }
 }
 namespace ai::director { void notify_deleted(const fopAc_ac_c* a) { if (a) g_deletedIds.push_back(a->id); } }
 namespace combat::item_roles {
-struct Spec { float stanceImpact = 0; bool breaksArmorGuard = false, interruptsWindup = false, grantsHeadLockOpening = false; };
-struct Eval { bool accepted = false; uint64_t syntheticSerial = 0; Spec spec{}; };
-Eval evaluate_hit(const fopAc_ac_c*, dCcD_GObjInf*) { return {}; }
+roles::CombatItem classify_collider(dCcD_GObjInf*) { return roles::CombatItem::None; }
+roles::ItemPressureTracker::Evaluation consume_item(const fopAc_ac_c*, roles::CombatItem) { return {}; }
 void notify_deleted(const fopAc_ac_c*) {}
 }
 namespace combat::attack_context {
@@ -241,7 +242,7 @@ constexpr s16 kLizardAttack0 = 4, kLizardAttack = 5, kLizardTailAttack = 6, kLiz
 constexpr s16 kLizardDrawback = 12, kLizardWolfBite = 13, kLizardSmallDamage = 20, kLizardBigDamage = 21, kLizardFirstTransition = 23;
 struct Entry { fopAc_ac_c* actor = nullptr; State state; uint64_t lastParry = 0, attackingBash = 0; uint32_t bashFrame = 0; };
 std::map<fpc_ProcID, Entry> g_states;
-struct Contact { fopAc_ac_c* actor = nullptr; uint64_t serial = 0; float impact = 0; bool bash = false, attacking = false, itemHit = false, breaksArmorGuard = false, interruptsWindup = false, grantsHeadLock = false; };
+struct Contact { fopAc_ac_c* actor = nullptr; uint64_t serial = 0; float impact = 0; bool bash = false, attacking = false; roles::CombatItem item = roles::CombatItem::None; };
 std::vector<Contact> g_dnContacts, g_mfContacts, g_tnContacts;
 """
     + "".join(
@@ -416,11 +417,24 @@ inline const CapabilityProfile* profile_for(int n) {
     return nullptr;
 }
 }
-struct fopAc_ac_c { int id = 1, name = 1; float dist = 300.0f; s16 plAng = 0x2000; };
+struct cXyz { float x = 0, y = 0, z = 0; cXyz() = default; cXyz(float a, float b, float c) : x(a), y(b), z(c) {} };
+constexpr float G_CM3D_F_INF = 1e9f;
+float cM_ssin(s16) { return 0.5f; }
+float cM_scos(s16) { return 0.866f; }
+float g_probeGroundY = 0.0f;
+struct dBgS_ObjGndChk { void SetPos(const cXyz*) {} };
+struct Bgsp { float GroundCross(dBgS_ObjGndChk*) { return g_probeGroundY; } } g_bgsp;
+Bgsp& dComIfG_Bgsp() { return g_bgsp; }
+
+struct fopAc_ac_c {
+    int id = 1, name = 1;
+    float dist = 300.0f;
+    s16 plAng = 0x2000;
+    struct { cXyz pos{0, 0, 0}; struct { s16 y = 0x2000; } angle; } current;
+};
 struct fopEn_enemy_c : fopAc_ac_c {
     int health = 80;
     struct { s16 y = 0x2000; } shape_angle;
-    struct { struct { s16 y = 0x2000; } angle; } current;
     float speedF = 12.0f;
     bool checkCutDownHitFlg() { return false; }
 };
@@ -451,6 +465,8 @@ struct daE_OC_c : fopEn_enemy_c {
     int mActionMode = 3, mOcState = 4;
     s16 field_0x6c2 = 0, field_0x6cc = 0, field_0x6ce = 0;
     u8 field_0x6e3 = 0;
+    bool water = false;
+    bool checkWaterSurface() { return water; }
 };
 struct e_dn_class {
     fopEn_enemy_c actor;
@@ -476,9 +492,10 @@ struct daB_TN_c : fopEn_enemy_c {
         ACT_GUARDH, ACT_DAMAGEH, ACT_CHANGEDEMO, ACT_CHASEL, ACT_ATTACKL, ACT_ATTACKSHIELDL,
         ACT_GUARDL, ACT_DAMAGEL, ACT_ENDING, ACT_YOROKE
     };
+    enum { ACTION2_0_e = 0, ACTION2_3_e = 3, ACTION2_4_e = 4, ACTION2_100_e = 100 };
     void* mpModelMorf1 = reinterpret_cast<void*>(1);
     void* mpModelMorf2 = reinterpret_cast<void*>(1);
-    int mActionMode1 = ACT_CHASEH, mTimer3 = 0;
+    int mActionMode1 = ACT_CHASEH, mActionMode2 = ACTION2_0_e, mTimer3 = 0;
     s16 mInvincibilityTimer = 0;
     bool mDisappear = false, mInactive = false;
 };
@@ -512,12 +529,13 @@ void reset();
             "sync_scene",
             "enabled_in_gameplay",
             "line_of_sight",
+            "safe_ground_at_heading",
             "bokoblin_action_pre",
-            "bokoblin_action_post",
+            "bokoblin_find_post",
             "lizalfos_action_pre",
-            "lizalfos_action_post",
+            "lizalfos_fight_run_post",
             "dynalfos_action_pre",
-            "dynalfos_action_post",
+            "dynalfos_fight_run_post",
             "darknut_action_pre",
             "tick",
             "reset",
@@ -547,10 +565,17 @@ int main() {
     oc.current.angle.y = 0x2000;
     darknut_action_pre(nullptr, &tnArg, nullptr, nullptr);
     bokoblin_action_pre(nullptr, &ocArg, nullptr, nullptr);
-    bokoblin_action_post(nullptr, &ocArg, nullptr, nullptr);
+    bokoblin_find_post(nullptr, &ocArg, nullptr, nullptr);
     assert(tn.mTimer3 == 12);
     assert(oc.field_0x6c2 >= 12);
     assert(oc.current.angle.y != 0x2000);
+
+    // Cliff/drop probe blocks unsafe flank steering off ledges!
+    oc.current.angle.y = 0x2000;
+    g_probeGroundY = -500.0f;
+    bokoblin_find_post(nullptr, &ocArg, nullptr, nullptr);
+    assert(oc.current.angle.y == 0x2000);
+    g_probeGroundY = 0.0f;
 
     // Observable heal punish zeroes Darknut's attack timer immediately once heal delay is met.
     g_healTicks = 20;

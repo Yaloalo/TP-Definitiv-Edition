@@ -37,8 +37,10 @@ enum {
     SLOT_16, SLOT_17, SLOT_18, SLOT_19, SLOT_20, SLOT_21, SLOT_22, SLOT_23
 };
 struct dSv_event_flag_c {
-    static constexpr u16 F_0338 = 338, F_0339 = 339, F_0340 = 340, F_0341 = 341, F_0342 = 342, F_0343 = 343, F_0344 = 344, M_077 = 77;
+    static constexpr u16 F_0338 = 338, F_0339 = 339, F_0340 = 340, F_0341 = 341, F_0342 = 342, F_0343 = 343, F_0344 = 344;
+    static constexpr u16 M_021 = 21, M_067 = 67, M_077 = 77;
 };
+constexpr int dStage_SaveTbl_LV6 = 6;
 
 bool g_active = true, g_hasSave = true;
 std::string g_stage = "F_SP108";
@@ -53,6 +55,8 @@ struct SaveData {
     struct StatusB { u8 mTransformLevelFlag = 0, mDarkClearLevelFlag = 0; } statusB;
     struct ItemMax { u8 mItemMax[8]{}; } itemMax;
     struct ItemRec { u8 mArrowNum = 0, mPachinkoNum = 0; } itemRec;
+    struct StageBit { bool middleBossCleared = true; void offStageBossEnemy2() { middleBossCleared = false; } } lv6Bit;
+    struct StageSave { StageBit* bit; StageBit& getBit() { return *bit; } } lv6Save{&lv6Bit};
     struct Player {
         SaveData* self;
         StatusB& getPlayerStatusB() { return self->statusB; }
@@ -60,6 +64,7 @@ struct SaveData {
         ItemRec& getItemRecord() { return self->itemRec; }
     } player{this};
     Player& getPlayer() { return player; }
+    StageSave& getSave(int) { return lv6Save; }
 } g_save;
 
 SaveData* dComIfGs_getSaveData() { return g_hasSave ? &g_save : nullptr; }
@@ -67,14 +72,19 @@ const char* dComIfGp_getStartStageName() { return g_stage.c_str(); }
 void dComIfGs_setItem(int s, u8 i) { g_slots[s] = i; }
 void dComIfGp_setItem(int s, u8 i) { g_slots[s] = i; }
 u8 dComIfGs_getItem(int s, bool) { return g_slots[s]; }
+u8 dComIfGs_getSelectItemIndex(int) { return 255; }
+void dComIfGp_setSelectItem(int) {}
 void dComIfGs_onItemFirstBit(u8) {}
 void dComIfGs_setCollectSword(u8) {}
 void dComIfGs_setCollectShield(u8) {}
 void dComIfGs_setCollectClothes(u8) {}
+void dComIfGs_onCollectCrystal(u8) {}
 void dMeter2Info_setSword(u8 i, bool) { g_sword = i; }
 void dMeter2Info_setShield(u8 i, bool) { g_shield = i; }
 void dMeter2Info_setCloth(u8 i, bool) { g_clothes = i; }
 u8 dComIfGs_getSelectEquipClothes() { return g_clothes; }
+struct AlinkActor { bool shieldChanged = false; void setShieldChange() { shieldChanged = true; } } g_alink;
+AlinkActor* daAlink_getAlinkActorClass() { return &g_alink; }
 struct PlayerActor { void setClothesChange(int) {} } g_py;
 PlayerActor* daPy_getPlayerActorClass() { return &g_py; }
 void dComIfGs_onEventBit(u16 f) { g_events.insert(f); }
@@ -85,6 +95,9 @@ u16 dComIfGs_getMaxOil() { return 21600; }
 void dComIfGs_setOil(u16) {}
 int dComIfGs_getLife() { return g_life; }
 void dComIfGs_setLife(u16 v) { g_life = v; }
+bool dComIfGp_isEnableNextStage() { return false; }
+int fopOvlpM_IsDoingReq() { return 0; }
+void dComIfGs_offStageMiddleBoss() { g_save.lv6Bit.middleBossCleared = false; }
 void dComIfGp_setNextStage(const char* st, s16 pt, s8 rm, s8) { g_warpedStage = st; g_warpedPoint = pt; g_warpedRoom = rm; }
 
 namespace remaster {
@@ -133,12 +146,15 @@ int main() {
     warp_to_arena(nullptr, &testArena);
     assert(g_warpedStage.empty());
 
-    // Active loaded save stage: grants full loadout, blessings, relics, damage test, and warps cleanly.
+    // Active loaded save stage: grants full loadout, self-heals corrupted bottleSlot=0 -> 255, blessings, relics, and warps cleanly.
     g_stage = "F_SP108";
+    remaster::progression::g_m.bottleSlot = 0; // simulate corrupted 0.17.1 slot
     equip_full_loadout(nullptr, nullptr);
-    assert(g_sword == dItemNo_MASTER_SWORD_e && g_shield == dItemNo_HYLIA_SHIELD_e);
+    assert(g_sword == dItemNo_MASTER_SWORD_e && g_shield == dItemNo_HYLIA_SHIELD_e && g_alink.shieldChanged);
     assert(g_clothes == dItemNo_WEAR_KOKIRI_e && g_events.contains(dSv_event_flag_c::M_077));
+    assert(g_events.contains(dSv_event_flag_c::M_021) && g_events.contains(dSv_event_flag_c::M_067));
     assert(g_events.contains(dSv_event_flag_c::F_0344) && g_slots[SLOT_6] == dItemNo_IRONBALL_e);
+    assert(g_slots[SLOT_0] == dItemNo_BOOMERANG_e && remaster::progression::g_m.bottleSlot == 255);
     assert(remaster::progression::g_m.unassigned() == 3);
 
     g_life = 20;
@@ -151,7 +167,7 @@ int main() {
     assert(remaster::progression::g_m.rareRupees >= 300 && remaster::progression::g_m.relics[0] >= 12);
 
     warp_to_arena(nullptr, &testArena);
-    assert(g_warpedStage == "D_MN06B" && g_warpedRoom == 51 && g_warpedPoint == 0);
+    assert(g_warpedStage == "D_MN06B" && g_warpedRoom == 51 && g_warpedPoint == 0 && !g_save.lv6Bit.middleBossCleared);
 }
 """
 )

@@ -82,7 +82,15 @@ bool healing_content(uint8_t item) {
         item == dItemNo_CHUCHU_GREEN_e || item == dItemNo_CHUCHU_PURPLE_e;
 }
 
-void set_bottle(int slot, uint8_t item) { dComIfGs_setItem(slot, item); dComIfGp_setItem(slot, item); }
+void set_bottle(int slot, uint8_t item) {
+    dComIfGs_setItem(slot, item);
+    dComIfGp_setItem(slot, item);
+    for (int j = 0; j < 3; ++j) {
+        if (dComIfGs_getSelectItemIndex(j) == slot) {
+            dComIfGp_setSelectItem(j);
+        }
+    }
+}
 
 HookAction drink_init(ModContext*, void* args, void* result, void*) {
     if (!enabled()) return HOOK_CONTINUE;
@@ -361,11 +369,13 @@ void normalize_bottles() {
         }
         return;
     }
-    // Migration never overwrites water, oil, soup or other quest contents. Claim an unused/empty utility slot.
-    if (m.bottleSlot == 255) {
+    // Migration never overwrites water, oil, soup or other quest contents. Claim an unused/empty utility slot,
+    // and self-heal any out-of-range bottleSlot index (< SLOT_11 or > SLOT_14).
+    if (m.bottleSlot < 11 || m.bottleSlot > 14) {
+        m.bottleSlot = 255;
         for (int i = 14; i >= 11; --i) {
             const auto item = dComIfGs_getItem(i, false);
-            if (item == dItemNo_NONE_e || item == dItemNo_EMPTY_BOTTLE_e) {
+            if (item == dItemNo_NONE_e || item == dItemNo_EMPTY_BOTTLE_e || item == dItemNo_RED_BOTTLE_e) {
                 if (item == dItemNo_EMPTY_BOTTLE_e) m.claim("bottle:real-slot-claimed", 0xff);
                 m.bottleSlot = i;
                 progression::persist();

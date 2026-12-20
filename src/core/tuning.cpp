@@ -91,6 +91,7 @@ VarSpec g_specs[] = {
     BOOL_VAR(Movement, nullptr, noMissClimbing, "Remove climbing slip animations"),
     BOOL_VAR(Movement, nullptr, quickTransform, "Quick transform (after Master Sword)"),
     QUICK_BOOL_VAR(Movement, nullptr, indoorFullSpeed, "Full-speed movement in houses & shops"),
+    QUICK_BOOL_VAR(Movement, nullptr, fastIronBoots, "Fast Iron Boots movement & equip"),
 
     BOOL_VAR(Movement, "Turning & Crawling", humanTurning, "Responsive human turning"),
     PERCENT_SLIDER(Movement, nullptr, humanTurnSpeedPercent, "Human turn speed", 100, 500, 25),
@@ -101,6 +102,7 @@ VarSpec g_specs[] = {
     PERCENT_SLIDER(Movement, nullptr, crawlSpeedPercent, "Crawl speed", 50, 250, 5),
 
     BOOL_VAR(Movement, "Epona", horseHandling, "Responsive Epona handling"),
+    BOOL_VAR(Movement, nullptr, fastHorseMount, "Faster Epona mount & dismount"),
     PERCENT_SLIDER(Movement, nullptr, horseTurnSpeedPercent, "Epona steering", 100, 300, 5),
     PERCENT_SLIDER(Movement, nullptr, horseAccelerationPercent, "Epona acceleration", 100, 300, 5),
     PERCENT_SLIDER(Movement, nullptr, horseBrakingPercent, "Epona braking", 100, 300, 5),
@@ -114,7 +116,11 @@ VarSpec g_specs[] = {
     BOOL_VAR(PacingAndCamera, nullptr, noRupeeReturns, "Never return rupees to chests"),
     QUICK_BOOL_VAR(PacingAndCamera, nullptr, humanPortalWarp, "Human portal warping (after Master Sword)"),
     BOOL_VAR(PacingAndCamera, nullptr, fastMidnaExit, "Faster Midna talk appear & exit"),
+    BOOL_VAR(PacingAndCamera, "Audio Friction", noLowHealthBeep, "Silence continuous low-health beep"),
+    BOOL_VAR(PacingAndCamera, nullptr, protectMidnasLament, "Never interrupt Midna's Lament with battle BGM"),
     QUICK_BOOL_VAR(PacingAndCamera, "Items", unrestrictedItems, "Unrestricted Items"),
+    QUICK_BOOL_VAR(PacingAndCamera, nullptr, overworldSpinner, "Overworld Spinner cruise & stamina boost"),
+    BOOL_VAR(PacingAndCamera, nullptr, dominionRodStagger, "Dominion Rod arcane staff stagger"),
 
     BOOL_VAR(PacingAndCamera, "Camera & Aiming", aimingReticle, "Bow and slingshot reticle"),
     BOOL_VAR(PacingAndCamera, nullptr, mouseAim, "Mouse / touchpad aiming"),

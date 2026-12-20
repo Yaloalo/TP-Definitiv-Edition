@@ -100,7 +100,10 @@ HookAction on_set_damage_pre(ModContext*, void* args, void*, void*) {
     const BOOL zoraHit = mods::arg<BOOL>(args, 2);
     const float tunicScale = armor_roles::damage_scale(link, zoraHit != 0);
     // Protection never reduces a hit to zero and costs one finite ward charge.
-    amount = std::max(1, static_cast<int>(std::ceil(static_cast<float>(amount) * scale * protection * tunicScale)));
+    const int baseScaled = std::max(1, static_cast<int>(std::ceil(static_cast<float>(amount) * scale * protection)));
+    amount = tunicScale < 1.0f
+                 ? std::max(1, static_cast<int>(std::lround(static_cast<float>(baseScaled) * tunicScale)))
+                 : baseScaled;
     if(link && link->checkMagicArmorWearAbility()) {
         // Retain native reactions/flags, but own final armor damage even if a
         // launcher/other mod selected the native double-defense preset.

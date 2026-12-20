@@ -17,6 +17,7 @@ DEFINE_HOOK(&daAlink_c::checkCutLargeTurnState, GreatSpin);
 DEFINE_HOOK(&daAlink_c::setCutType, CutType);
 DEFINE_HOOK(&daAlink_c::procGuardSlipInit, GuardSlip);
 DEFINE_HOOK(&daAlink_c::procGuardSlip, GuardSlipRun);
+DEFINE_HOOK(&daAlink_c::procGuardBreakInit, GuardBreak);
 DEFINE_HOOK(&daAlink_c::setSmallGuard, SmallGuard);
 DEFINE_HOOK(&daAlink_c::checkCutAction, CutAction);
 InputState g_input;
@@ -100,6 +101,24 @@ void block_received(daAlink_c* link) {
     if (!ready()) {
         g_input.consume(); link->procGuardBreakInit();
     } else g_input.blocked(36);
+}
+HookAction guard_break_pre(ModContext*, void* args, void* result, void*) {
+    auto* link = mods::arg<daAlink_c*>(args, 0);
+    if (ordinary_shield(link) && link->mProcID == daAlink_c::PROC_GUARD_ATTACK &&
+        !g_parried && g_parryAge < tuning::get().parryWindowTicks) {
+        // Guard-breaking strikes (AtSpl 9/10/11: Darknut sword & shield attacks, Dynalfos tail)
+        // dispatch procGuardBreakInit before procGuardSlipInit in daAlink_c::checkDamageAction.
+        for (int i = 0; i < 3; ++i) {
+            if (link->mTgCyls[i].ChkTgHit() && link->mTgCyls[i].ChkTgShieldHit() &&
+                stance::parry(link->mTgCyls[i].GetTgHitAc(), link)) {
+                g_parried = true;
+                link->seStartOnlyReverb(Z2SE_HIT_SHIELD_ATTACK);
+                if (result) *static_cast<int*>(result) = 1;
+                return HOOK_SKIP_ORIGINAL;
+            }
+        }
+    }
+    return HOOK_CONTINUE;
 }
 HookAction guard_pre(ModContext*, void* args, void* result, void*) {
     auto* link = mods::arg<daAlink_c*>(args, 0);
@@ -209,6 +228,7 @@ ModResult install() {
     if (r == MOD_OK) r = mods::hook::add_pre<GuardSlip>(guard_pre);
     if (r == MOD_OK) r = mods::hook::add_post<GuardSlip>(guard_post);
     if (r == MOD_OK) r = mods::hook::add_post<GuardSlipRun>(guard_slip_post);
+    if (r == MOD_OK) r = mods::hook::add_pre<GuardBreak>(guard_break_pre);
     if (r == MOD_OK) r = mods::hook::add_post<SmallGuard>(small_guard_post);
     if (r == MOD_OK) r = svc_save->observe_saves(mod_ctx, loaded, loaded, nullptr, nullptr, nullptr);
     return r;

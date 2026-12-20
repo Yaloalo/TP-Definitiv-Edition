@@ -39,6 +39,7 @@ struct daAlink_c {
  void setSwordModel(){mEquipItem=0x103;}
  bool wolf=false,event=false,ride=false,grab=false,equip=false,throwing=false,blockedMode=false,training=false,initSucceeds=true;
  struct Ground{bool ground=true;bool ChkGroundHit(){return ground;}} mLinkAcch;
+ struct TgCyl{bool hit=false,shieldHit=false;void* ac=nullptr;bool ChkTgHit(){return hit;}bool ChkTgShieldHit(){return shieldHit;}void* GetTgHitAc(){return ac;}}mTgCyls[3];
  struct Frame{float rate=1;void setRate(float v){rate=v;}float getRate(){return rate;}}mUnderFrameCtrl[1],mUpperFrameCtrl[1];
  void seStartOnlyReverb(int sound){assert(sound==Z2SE_HIT_SHIELD_ATTACK);}int getCutType(){return 0;}bool checkWolf(){return wolf;}bool checkEventRun(){return event;}bool checkRideOn(){return ride;}
  bool checkGrabAnime(){return grab;}bool checkEquipAnime(){return equip;}bool checkUpperReadyThrowAnime(){return throwing;}
@@ -63,7 +64,7 @@ namespace remaster {
  namespace combat::techniques {
  void reset();int64_t g_binding=-1;fpc_ProcID g_id=-1;std::string g_stage;int g_room=-1;int g_parryAge=1000;bool g_parried=false;InputState g_input;Attack g_start=Attack::Ordinary,g_attack=Attack::Ordinary;uint64_t g_serial=0;daAlink_c* g_owner=nullptr;
 '''
-functions=''.join(extract(n) for n in ['enabled','ready','finish_cost','try_action','cut_action_pre','great_spin_pre','ordinary_shield','block_received','guard_pre','guard_post','guard_slip_post','small_guard_post','cut_type_post','current_attack','attack_serial','damage_received','sample_before','reset'])
+functions=''.join(extract(n) for n in ['enabled','ready','finish_cost','try_action','cut_action_pre','great_spin_pre','ordinary_shield','block_received','guard_break_pre','guard_pre','guard_post','guard_slip_post','small_guard_post','cut_type_post','current_attack','attack_serial','damage_received','sample_before','reset'])
 checks=r'''
 }}
 int main(){
@@ -104,6 +105,11 @@ int main(){
  link.mEquipItem=dItemNo_NONE_e;g_input.pending=3;guard_slip_post(nullptr,&args,&result,nullptr);
  assert(link.mEquipItem==0x103&&link.started==5&&link.mProcID==daAlink_c::PROC_CUT_FINISH&&staminaAmount==57);
  staminaAmount=10;link.mProcID=daAlink_c::PROC_WAIT;small_guard_post(nullptr,&args,nullptr,nullptr);assert(link.breaks==1&&staminaAmount==0&&!g_input.counter);
+ // Guard-breaking heavy enemy strikes (AtSpl 9/10: Darknut / Dynalfos tail) parry via procGuardBreakInit!
+ link.mProcID=daAlink_c::PROC_GUARD_ATTACK;g_parryAge=0;g_parried=false;parryAccepted=true;
+ link.mTgCyls[1].hit=true;link.mTgCyls[1].shieldHit=true;result=0;
+ assert(guard_break_pre(nullptr,&args,&result,nullptr)==HOOK_SKIP_ORIGINAL&&result==1&&g_parried);
+ link.mTgCyls[1].hit=false;link.mTgCyls[1].shieldHit=false;
  // Only a timely accepted incoming contact skips recoil and extra block cost.
  link.mProcID=daAlink_c::PROC_GUARD_ATTACK;g_parryAge=0;g_parried=false;parryAccepted=true;
  result=0;assert(guard_pre(nullptr,&args,&result,nullptr)==HOOK_SKIP_ORIGINAL&&result==1&&g_parried);

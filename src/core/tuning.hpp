@@ -48,11 +48,13 @@ struct Values {
     bool noMissClimbing = true;
     bool quickTransform = true;
     bool indoorFullSpeed = true;
+    bool fastIronBoots = true;
     bool humanTurning = true, wolfTurning = true, quickPivots = true;
     int64_t humanTurnSpeedPercent = 200, wolfTurnSpeedPercent = 200;
     bool fastCrawling = true;
     int64_t crawlSpeedPercent = 175;
     bool horseHandling = true;
+    bool fastHorseMount = true;
     int64_t horseTurnSpeedPercent = 150, horseAccelerationPercent = 140, horseBrakingPercent = 150;
     int64_t hudPromptScalePercent = 100;
     bool idleHudFade = true;
@@ -69,6 +71,8 @@ struct Values {
     bool noRupeeReturns = true;
     bool humanPortalWarp = true;
     bool fastMidnaExit = true;
+    bool noLowHealthBeep = true;
+    bool protectMidnasLament = true;
 
     bool aimingReticle = true;
     bool mouseAim = true;
@@ -97,6 +101,8 @@ struct Values {
     bool bossHardMode = true;
 
     bool unrestrictedItems = true;
+    bool overworldSpinner = true;
+    bool dominionRodStagger = true;
     bool controllerUi = true;
     bool compassMirrorMode = false;
 

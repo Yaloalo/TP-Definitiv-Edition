@@ -7,7 +7,7 @@ if (NOT DEFINED CMAKE_BUILD_TYPE AND NOT DEFINED ENV{CMAKE_BUILD_TYPE})
     set(CMAKE_BUILD_TYPE "RelWithDebInfo" CACHE STRING "Build type")
 endif ()
 
-project(tp_remaster VERSION 0.17.1 LANGUAGES CXX)
+project(tp_remaster VERSION 0.18.0 LANGUAGES CXX)
 
 # Must match the Dusklight release the mod runs on: game structs and symbols are version-specific.
 if (NOT DUSKLIGHT_VERSION)
@@ -77,6 +77,7 @@ add_mod(tp_remaster
             src/pacing/transition_diagnostics.cpp
             src/pacing/quality.cpp
             src/pacing/portal_warp.cpp
+            src/pacing/audio_qol.cpp
             src/pacing/tears.cpp
             src/input/mouse_controls.cpp
             src/presentation/texture_packs.cpp
@@ -84,6 +85,7 @@ add_mod(tp_remaster
             src/presentation/compass.cpp
             src/presentation/compass_module.cpp
             src/items/unrestricted.cpp
+            src/items/spinner_rod.cpp
         MOD_JSON "${CMAKE_CURRENT_BINARY_DIR}/mod.json"
         RES_DIR res
 )

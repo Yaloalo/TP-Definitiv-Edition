@@ -57,9 +57,9 @@ inline constexpr CapabilityProfile kDarknut{
     .profileName = fpcNm_B_TN_e,
     .engageRange = 1800.0f,
     .attackRangeMin = 110.0f,
-    .attackRangeMax = 440.0f,
-    .flankPreferredRange = 440.0f,
-    .supportPreferredRange = 580.0f,
+    .attackRangeMax = 620.0f,  // Covers Unarmored Darknut's 450..700 gap-closing lunge (initChaseL(8))
+    .flankPreferredRange = 460.0f,
+    .supportPreferredRange = 600.0f,
     .commitTicks = 20,
     .reservationDurationTicks = 55,
     .attackCooldownTicks = 28,

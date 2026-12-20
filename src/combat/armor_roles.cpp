@@ -22,8 +22,10 @@ roles::TunicRole current_tunic_role() {
 
 roles::ArmorModifiers active_modifiers(const daAlink_c* link) {
     const roles::TunicRole role = current_tunic_role();
-    const bool activeHuman = is_active() && tuning::get().armorRoles && link != nullptr &&
-                             !const_cast<daAlink_c*>(link)->checkWolf();
+    auto* mutableLink = const_cast<daAlink_c*>(link);
+    const bool activeHuman = is_active() && tuning::get().armorRoles && mutableLink != nullptr &&
+                             !mutableLink->checkWolf() &&
+                             !mutableLink->checkNoResetFlg2(daPy_py_c::FLG2_UNK_80000);
     return roles::modifiers_for_tunic(role, activeHuman);
 }
 

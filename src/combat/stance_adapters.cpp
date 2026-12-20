@@ -57,10 +57,7 @@ struct Contact {
     float impact = 0.0f;
     bool bash = false;
     bool attacking = false;
-    bool itemHit = false;
-    bool breaksArmorGuard = false;
-    bool interruptsWindup = false;
-    bool grantsHeadLock = false;
+    roles::CombatItem item = roles::CombatItem::None;
 };
 
 std::vector<Contact> g_dnContacts;
@@ -154,17 +151,22 @@ void dn_parry_drawback(e_dn_class* dn) {
 HookAction before_dn_damage(ModContext*, void* args, void*, void*) {
     auto* dn = mods::arg<e_dn_class*>(args, 0);
     g_dnContacts.push_back({});
-    if (!dn_eligible(dn) || dn->invulnerability_timer != 0) return HOOK_CONTINUE;
+    if (!dn_eligible(dn) ||
+        (dn->invulnerability_timer != 0 && !(dn->action == 7 && dn->tate_sph.ChkTgHit() != 0))) {
+        return HOOK_CONTINUE;
+    }
     auto* link = daAlink_getAlinkActorClass();
     if (!link || link->checkWolf()) return HOOK_CONTINUE;
 
     dCcD_GObjInf* collider = nullptr;
     fopAc_ac_c* owner = nullptr;
-    for (int i = 0; i <= 2; ++i) {
-        if (dn->cc_sph[i].ChkTgHit() != 0) {
-            collider = static_cast<dCcD_GObjInf*>(dn->cc_sph[i].GetTgHitObj());
-            owner = dn->cc_sph[i].GetTgHitAc();
-            break;
+    if (dn->invulnerability_timer == 0) {
+        for (int i = 0; i <= 2; ++i) {
+            if (dn->cc_sph[i].ChkTgHit() != 0) {
+                collider = static_cast<dCcD_GObjInf*>(dn->cc_sph[i].GetTgHitObj());
+                owner = dn->cc_sph[i].GetTgHitAc();
+                break;
+            }
         }
     }
     if (!collider && dn->tate_sph.ChkTgHit() != 0) {
@@ -181,18 +183,15 @@ HookAction before_dn_damage(ModContext*, void* args, void*, void*) {
         };
         return HOOK_CONTINUE;
     }
-    const auto itemEval = item_roles::evaluate_hit(&dn->actor, collider);
-    if (itemEval.accepted) {
+    const roles::CombatItem item = item_roles::classify_collider(collider);
+    if (item != roles::CombatItem::None) {
         g_dnContacts.back() = {
             &dn->actor,
-            itemEval.syntheticSerial,
-            itemEval.spec.stanceImpact,
+            0,
+            roles::spec_for_item(item).stanceImpact,
             false,
             dn_attacking_action(dn->action),
-            true,
-            itemEval.spec.breaksArmorGuard,
-            itemEval.spec.interruptsWindup,
-            itemEval.spec.grantsHeadLockOpening,
+            item,
         };
     }
     return HOOK_CONTINUE;
@@ -203,34 +202,47 @@ void after_dn_damage(ModContext*, void* args, void*, void*) {
     const Contact hit = g_dnContacts.back();
     g_dnContacts.pop_back();
     auto* dn = mods::arg<e_dn_class*>(args, 0);
-    const bool dnShieldSmash = hit.itemHit && hit.breaksArmorGuard && dn->action == 7;
-    if (!active() || !dn || hit.actor != &dn->actor || hit.impact <= 0.0f ||
-        dn->actor.health <= 1 ||
-        (!dnShieldSmash && (dn->invulnerability_timer <= 0 ||
-         (dn->action != kLizardDrawback && dn->action != kLizardSmallDamage &&
-          dn->action != kLizardBigDamage)))) {
+    if (!active() || !dn || hit.actor != &dn->actor || hit.impact <= 0.0f || dn->actor.health <= 1) {
+        return;
+    }
+    const bool isItem = hit.item != roles::CombatItem::None;
+    const roles::ItemSpec spec = roles::spec_for_item(hit.item);
+    const bool dnShieldSmash = isItem && spec.breaksArmorGuard && dn->action == 7;
+    if (!dnShieldSmash && (dn->invulnerability_timer <= 0 ||
+        (dn->action != kLizardDrawback && dn->action != kLizardSmallDamage &&
+         dn->action != kLizardBigDamage))) {
         return;
     }
 
+    uint64_t serial = hit.serial;
+    if (isItem) {
+        const auto eval = item_roles::consume_item(&dn->actor, hit.item);
+        if (!eval.accepted) return;
+        serial = eval.syntheticSerial;
+    }
+    if (dnShieldSmash) {
+        dn->tate_sph.ClrTgHit();
+    }
+
     Entry& entry = entry_for(&dn->actor);
-    const bool broken = entry.state.contact(hit.serial, hit.impact, dn_resistance());
+    const bool broken = entry.state.contact(serial, hit.impact, dn_resistance());
     entry.attackingBash = 0;
     if (hit.bash && hit.attacking) {
-        entry.attackingBash = hit.serial;
+        entry.attackingBash = serial;
         entry.bashFrame = g_Counter.mCounter0;
     }
 
     if (broken) {
         dn_break_stance(dn);
-    } else if (hit.itemHit && (dnShieldSmash || hit.grantsHeadLock ||
-                               (hit.attacking && hit.interruptsWindup))) {
+    } else if (isItem && (dnShieldSmash || spec.grantsHeadLockOpening ||
+                          (hit.attacking && spec.interruptsWindup))) {
         dn->at_info.mHitDirection.y = fopAcM_searchPlayerAngleY(&dn->actor);
         dn_parry_drawback(dn);
-    } else if (!hit.itemHit && hit.bash && tuning::get().combatTechniques &&
-               entry.lastParry != hit.serial) {
+    } else if (!isItem && hit.bash && tuning::get().combatTechniques &&
+               entry.lastParry != serial) {
         // Reserve the Helm Splitter drawback opening for an actual timed parry.
         dn_force_flinch(dn);
-    } else if (!hit.itemHit && dn->action == kLizardBigDamage) {
+    } else if (!isItem && dn->action == kLizardBigDamage) {
         // Stance owns knockdown on non-lethal sword finishers.
         dn_force_flinch(dn);
     }
@@ -315,17 +327,22 @@ void mf_parry_drawback(e_mf_class* mf) {
 HookAction before_mf_damage(ModContext*, void* args, void*, void*) {
     auto* mf = mods::arg<e_mf_class*>(args, 0);
     g_mfContacts.push_back({});
-    if (!mf_eligible(mf) || mf->field_0x6c8 != 0) return HOOK_CONTINUE;
+    if (!mf_eligible(mf) ||
+        (mf->field_0x6c8 != 0 && !(mf->mAction == 7 && mf->field_0xf5c.ChkTgHit() != 0))) {
+        return HOOK_CONTINUE;
+    }
     auto* link = daAlink_getAlinkActorClass();
     if (!link || link->checkWolf()) return HOOK_CONTINUE;
 
     dCcD_GObjInf* collider = nullptr;
     fopAc_ac_c* owner = nullptr;
-    for (int i = 0; i <= 2; ++i) {
-        if (mf->field_0xa7c[i].ChkTgHit() != 0) {
-            collider = static_cast<dCcD_GObjInf*>(mf->field_0xa7c[i].GetTgHitObj());
-            owner = mf->field_0xa7c[i].GetTgHitAc();
-            break;
+    if (mf->field_0x6c8 == 0) {
+        for (int i = 0; i <= 2; ++i) {
+            if (mf->field_0xa7c[i].ChkTgHit() != 0) {
+                collider = static_cast<dCcD_GObjInf*>(mf->field_0xa7c[i].GetTgHitObj());
+                owner = mf->field_0xa7c[i].GetTgHitAc();
+                break;
+            }
         }
     }
     if (!collider && mf->field_0xf5c.ChkTgHit() != 0) {
@@ -342,18 +359,15 @@ HookAction before_mf_damage(ModContext*, void* args, void*, void*) {
         };
         return HOOK_CONTINUE;
     }
-    const auto itemEval = item_roles::evaluate_hit(&mf->actor, collider);
-    if (itemEval.accepted) {
+    const roles::CombatItem item = item_roles::classify_collider(collider);
+    if (item != roles::CombatItem::None) {
         g_mfContacts.back() = {
             &mf->actor,
-            itemEval.syntheticSerial,
-            itemEval.spec.stanceImpact,
+            0,
+            roles::spec_for_item(item).stanceImpact,
             false,
             mf_attacking_action(mf->mAction),
-            true,
-            itemEval.spec.breaksArmorGuard,
-            itemEval.spec.interruptsWindup,
-            itemEval.spec.grantsHeadLockOpening,
+            item,
         };
     }
     return HOOK_CONTINUE;
@@ -364,33 +378,46 @@ void after_mf_damage(ModContext*, void* args, void*, void*) {
     const Contact hit = g_mfContacts.back();
     g_mfContacts.pop_back();
     auto* mf = mods::arg<e_mf_class*>(args, 0);
-    const bool mfShieldSmash = hit.itemHit && hit.breaksArmorGuard && mf->mAction == 7;
-    if (!active() || !mf || hit.actor != &mf->actor || hit.impact <= 0.0f ||
-        mf->actor.health <= 1 ||
-        (!mfShieldSmash && (mf->field_0x6c8 <= 0 ||
-         (mf->mAction != kLizardDrawback && mf->mAction != kLizardSmallDamage &&
-          mf->mAction != kLizardBigDamage)))) {
+    if (!active() || !mf || hit.actor != &mf->actor || hit.impact <= 0.0f || mf->actor.health <= 1) {
+        return;
+    }
+    const bool isItem = hit.item != roles::CombatItem::None;
+    const roles::ItemSpec spec = roles::spec_for_item(hit.item);
+    const bool mfShieldSmash = isItem && spec.breaksArmorGuard && mf->mAction == 7;
+    if (!mfShieldSmash && (mf->field_0x6c8 <= 0 ||
+        (mf->mAction != kLizardDrawback && mf->mAction != kLizardSmallDamage &&
+         mf->mAction != kLizardBigDamage))) {
         return;
     }
 
+    uint64_t serial = hit.serial;
+    if (isItem) {
+        const auto eval = item_roles::consume_item(&mf->actor, hit.item);
+        if (!eval.accepted) return;
+        serial = eval.syntheticSerial;
+    }
+    if (mfShieldSmash) {
+        mf->field_0xf5c.ClrTgHit();
+    }
+
     Entry& entry = entry_for(&mf->actor);
-    const bool broken = entry.state.contact(hit.serial, hit.impact, mf_resistance());
+    const bool broken = entry.state.contact(serial, hit.impact, mf_resistance());
     entry.attackingBash = 0;
     if (hit.bash && hit.attacking) {
-        entry.attackingBash = hit.serial;
+        entry.attackingBash = serial;
         entry.bashFrame = g_Counter.mCounter0;
     }
 
     if (broken) {
         mf_break_stance(mf);
-    } else if (hit.itemHit && (mfShieldSmash || hit.grantsHeadLock ||
-                               (hit.attacking && hit.interruptsWindup))) {
+    } else if (isItem && (mfShieldSmash || spec.grantsHeadLockOpening ||
+                          (hit.attacking && spec.interruptsWindup))) {
         mf->mAtInfo.mHitDirection.y = fopAcM_searchPlayerAngleY(&mf->actor);
         mf_parry_drawback(mf);
-    } else if (!hit.itemHit && hit.bash && tuning::get().combatTechniques &&
-               entry.lastParry != hit.serial) {
+    } else if (!isItem && hit.bash && tuning::get().combatTechniques &&
+               entry.lastParry != serial) {
         mf_force_flinch(mf);
-    } else if (!hit.itemHit && mf->mAction == kLizardBigDamage) {
+    } else if (!isItem && mf->mAction == kLizardBigDamage) {
         mf_force_flinch(mf);
     }
 }
@@ -477,18 +504,15 @@ HookAction before_tn_damage(ModContext*, void* args, void*, void*) {
         };
         return HOOK_CONTINUE;
     }
-    const auto itemEval = item_roles::evaluate_hit(tn, collider);
-    if (itemEval.accepted) {
+    const roles::CombatItem item = item_roles::classify_collider(collider);
+    if (item != roles::CombatItem::None) {
         g_tnContacts.back() = {
             tn,
-            itemEval.syntheticSerial,
-            itemEval.spec.stanceImpact,
+            0,
+            roles::spec_for_item(item).stanceImpact,
             false,
             tn_attacking_action(tn->mActionMode1),
-            true,
-            itemEval.spec.breaksArmorGuard,
-            itemEval.spec.interruptsWindup,
-            itemEval.spec.grantsHeadLockOpening,
+            item,
         };
     }
     return HOOK_CONTINUE;
@@ -507,30 +531,45 @@ void after_tn_damage(ModContext*, void* args, void*, void*) {
         return;
     }
 
-    const bool guardedReaction = tn->mActionMode1 == daB_TN_c::ACT_GUARDH ||
-                                 tn->mActionMode1 == daB_TN_c::ACT_GUARDL ||
-                                 tn->mTimer9 > 0;
+    const bool isItem = hit.item != roles::CombatItem::None;
+    const roles::ItemSpec spec = roles::spec_for_item(hit.item);
     const bool damagedReaction = tn->mActionMode1 == daB_TN_c::ACT_DAMAGEH ||
                                  tn->mActionMode1 == daB_TN_c::ACT_DAMAGEL ||
                                  tn->mActionMode1 == daB_TN_c::ACT_YOROKE ||
                                  tn->mInvincibilityTimer > 0;
+    const bool syntheticItemGuard =
+        isItem && !damagedReaction &&
+        (hit.item == roles::CombatItem::DominionRod ||
+         (tn->mActionMode1 < daB_TN_c::ACT_CHANGEDEMO && hit.attacking && spec.interruptsWindup) ||
+         (tn->mActionMode1 >= daB_TN_c::ACT_CHANGEDEMO && spec.breaksArmorGuard));
+    const bool guardedReaction = tn->mActionMode1 == daB_TN_c::ACT_GUARDH ||
+                                 tn->mActionMode1 == daB_TN_c::ACT_GUARDL ||
+                                 tn->mTimer9 > 0 ||
+                                 syntheticItemGuard;
     if (!guardedReaction && !damagedReaction) return;
+
+    uint64_t serial = hit.serial;
+    if (isItem) {
+        const auto eval = item_roles::consume_item(tn, hit.item);
+        if (!eval.accepted) return;
+        serial = eval.syntheticSerial;
+    }
 
     Entry& entry = entry_for(tn);
     entry.attackingBash = 0;
     if (hit.bash && hit.attacking) {
-        entry.attackingBash = hit.serial;
+        entry.attackingBash = serial;
         entry.bashFrame = g_Counter.mCounter0;
     }
 
     // Blocked sword strikes apply 65% posture pressure; armor-breaking items (Ball & Chain,
     // Bombs, Clawshot) deal full 100% posture pressure and force guard openings!
     const float effectiveImpact =
-        (guardedReaction && !(hit.itemHit && hit.breaksArmorGuard)) ? hit.impact * 0.65f : hit.impact;
-    const bool broken = entry.state.contact(hit.serial, effectiveImpact, tn_resistance(tn));
+        (guardedReaction && !(isItem && spec.breaksArmorGuard)) ? hit.impact * 0.65f : hit.impact;
+    const bool broken = entry.state.contact(serial, effectiveImpact, tn_resistance(tn));
     if (broken) {
         tn_break_stance(tn);
-    } else if (hit.itemHit && hit.breaksArmorGuard) {
+    } else if (isItem && spec.breaksArmorGuard) {
         if (tn->mActionMode1 < daB_TN_c::ACT_CHANGEDEMO) {
             tn->mTimer12 = std::max<u8>(tn->mTimer12, 60);
             tn->field_0xaa8 = true;
@@ -538,11 +577,18 @@ void after_tn_damage(ModContext*, void* args, void*, void*) {
         } else {
             tn->setActionMode(daB_TN_c::ACT_GUARDL, daB_TN_c::ACTION2_10_e);
         }
-    } else if (hit.itemHit && hit.attacking && hit.interruptsWindup &&
+    } else if (isItem && hit.attacking && spec.interruptsWindup &&
                tn->mActionMode1 < daB_TN_c::ACT_CHANGEDEMO) {
         tn->mTimer12 = std::max<u8>(tn->mTimer12, 35);
-    } else if (!hit.itemHit && hit.bash && tuning::get().combatTechniques &&
-               entry.lastParry != hit.serial &&
+        tn->mTimer9 = std::max<u8>(tn->mTimer9, 15);
+    } else if (hit.item == roles::CombatItem::DominionRod) {
+        if (tn->mActionMode1 < daB_TN_c::ACT_CHANGEDEMO) {
+            tn->mTimer9 = std::max<u8>(tn->mTimer9, 15);
+        } else {
+            tn->setActionMode(daB_TN_c::ACT_GUARDL, daB_TN_c::ACTION2_10_e);
+        }
+    } else if (!isItem && hit.bash && tuning::get().combatTechniques &&
+               entry.lastParry != serial &&
                tn->mActionMode1 == daB_TN_c::ACT_GUARDH) {
         // Reserve the Armored Darknut guard-damage Helm Splitter lock for timed parries.
         tn->field_0xaa8 = false;

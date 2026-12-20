@@ -13,8 +13,8 @@
 namespace remaster::pacing::portal_warp {
 namespace {
 
-DEFINE_HOOK(&daAlink_c::checkAcceptWarp, CheckAcceptWarp);
 DEFINE_HOOK(&daAlink_c::checkWarpStart, CheckWarpStart);
+DEFINE_HOOK(&daAlink_c::skipPortalObjWarp, SkipPortalObjWarp);
 DEFINE_HOOK(&daMidna_c::execute, MidnaExecute);
 
 bool can_human_portal_warp(daAlink_c* link) {
@@ -26,7 +26,8 @@ bool can_human_portal_warp(daAlink_c* link) {
         return false;
     }
     auto* midna = static_cast<daMidna_c*>(daPy_py_c::getMidnaActor());
-    if (!midna || !midna->checkMetamorphoseEnableBase()) {
+    if (!midna || !midna->checkMetamorphoseEnableBase() || midna->checkPortalObjRide()) {
+        // Object-transport warps (Kakariko/Eldin bridges, Volcano rock, Sky Cannon) stay native.
         return false;
     }
     cM3dGPla plane;
@@ -48,30 +49,47 @@ bool can_human_portal_warp(daAlink_c* link) {
            (link->checkModeFlg(4) || dComIfGp_checkPlayerStatus0(0, 0x10) != 0);
 }
 
-void after_check_accept_warp(ModContext*, void* args, void* retval, void*) {
-    if (!retval || *static_cast<bool*>(retval)) {
-        return;
-    }
+HookAction before_check_warp_start(ModContext*, void* args, void*, void*) {
     auto* link = mods::arg<daAlink_c*>(args, 0);
-    if (can_human_portal_warp(link)) {
-        *static_cast<bool*>(retval) = true;
+    if (!can_human_portal_warp(link) || dMeter2Info_getWarpStatus() != WARP_STATUS_DECIDED_e) {
+        return HOOK_CONTINUE;
     }
+    // Native POTAL_WARPIN STB forces DEMO_METAMORPHOSE_UNK1_e (Human -> Wolf). Instead, enter
+    // Link's native Human Twilight dissolve (procCoWarpInit(0, 1)) directly!
+    if (!dComIfGp_event_compulsory(link, 0, 0xFFFF)) {
+        return HOOK_CONTINUE;
+    }
+    link->onNoResetFlg0(daAlink_c::FLG0_UNK_4000);
+    dComIfGp_TargetWarpPt_set(0xFF);
+    link->mDemo.setSpecialDemoType();
+    dMeter2Info_resetWarpStatus();
+    link->procCoWarpInit(0, 1);
+    return HOOK_SKIP_ORIGINAL;
 }
 
-HookAction before_check_warp_start(ModContext*, void* args, void*, void*) {
-    if (!is_active() || !tuning::get().humanPortalWarp) {
-        return HOOK_CONTINUE;
-    }
+HookAction before_skip_portal_obj_warp(ModContext*, void* args, void*, void*) {
     auto* link = mods::arg<daAlink_c*>(args, 0);
-    if (!link || link->checkWolf() || dMeter2Info_getWarpStatus() != WARP_STATUS_DECIDED_e) {
+    if (!is_active() || !tuning::get().humanPortalWarp || !link || link->checkWolf() ||
+        link->checkNoResetFlg3(daAlink_c::FLG3_WARP_OBJ_DEMO)) {
         return HOOK_CONTINUE;
     }
-    auto* midna = static_cast<daMidna_c*>(daPy_py_c::getMidnaActor());
-    if (!(midna && midna->checkPortalObjRide())) {
-        // Clear any stale transport-object ID so human portal warping always runs POTAL_WARPIN.
-        dComIfGp_TargetWarpPt_set(0xFF);
+    if (link->mProcID == daAlink_c::PROC_WARP && link->mProcVar3.field_0x300e <= 0) {
+        return HOOK_SKIP_ORIGINAL;
     }
-    return HOOK_CONTINUE;
+    // Native skipPortalObjWarp passes startPoint = -4, which makes daAlink_c::create() force
+    // FLG1_IS_WOLF on arrival. Pass the portal's actual PLYR spawn ID with startMode = 8
+    // (Twilight portal materialization demo 0xD4) so Link arrives in Human form!
+    const s8 roomNo = dMeter2Info_getWarpRoomNo();
+    const u8 playerNo = dMeter2Info_getWarpPlayerNo();
+    const u32 param = daPy_py_c::setParamData(roomNo, 8, 0xFF, 0);
+    dComIfGs_setTurnRestart(dMeter2Info_getWarpPos(), link->shape_angle.y, roomNo, param);
+    dComIfGs_setRestartRoomParam(param);
+    dComIfGp_setNextStage(dMeter2Info_getWarpStageName(), static_cast<s16>(playerNo), roomNo, -1,
+                          0.0f, 8, 1, 0, link->shape_angle.y, 1, 0);
+    if (link->mProcID == daAlink_c::PROC_WARP) {
+        link->mProcVar3.field_0x300e = -1;
+    }
+    return HOOK_SKIP_ORIGINAL;
 }
 
 void after_midna_execute(ModContext*, void* args, void*, void*) {
@@ -94,8 +112,8 @@ void after_midna_execute(ModContext*, void* args, void*, void*) {
 }  // namespace
 
 ModResult install() {
-    ModResult r = mods::hook::add_post<CheckAcceptWarp>(after_check_accept_warp);
-    if (r == MOD_OK) r = mods::hook::add_pre<CheckWarpStart>(before_check_warp_start);
+    ModResult r = mods::hook::add_pre<CheckWarpStart>(before_check_warp_start);
+    if (r == MOD_OK) r = mods::hook::add_pre<SkipPortalObjWarp>(before_skip_portal_obj_warp);
     if (r == MOD_OK) r = mods::hook::add_post<MidnaExecute>(after_midna_execute);
     return r;
 }

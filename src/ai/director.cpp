@@ -4,8 +4,10 @@
 #include <cstring>
 #include <string>
 
+#include "SSystem/SComponent/c_math.h"
 #include "ai/profiles.hpp"
 #include "combat/attack_context.hpp"
+#include "core/hooks.hpp"
 #include "core/player.hpp"
 #include "core/tuning.hpp"
 #include "d/actor/d_a_alink.h"
@@ -13,6 +15,7 @@
 #include "d/actor/d_a_e_dn.h"
 #include "d/actor/d_a_e_mf.h"
 #include "d/actor/d_a_e_oc.h"
+#include "d/d_bg_s_gnd_chk.h"
 #include "d/d_com_inf_game.h"
 #include "f_op/f_op_actor_mng.h"
 #include "f_pc/f_pc_name.h"
@@ -22,6 +25,7 @@ namespace remaster::ai::director {
 namespace {
 
 DEFINE_HOOK(&daE_OC_c::action, BokoblinAction);
+DEFINE_HOOK(&daE_OC_c::executeFind, BokoblinFind);
 DEFINE_HOOK_SYMBOL("src/d/actor/d_a_e_dn.cpp#action", void(e_dn_class*), LizalfosAction);
 DEFINE_HOOK_SYMBOL("src/d/actor/d_a_e_mf.cpp#action", void(e_mf_class*), DynalfosAction);
 DEFINE_HOOK(&daB_TN_c::action, DarknutAction);
@@ -55,6 +59,16 @@ bool line_of_sight(fopAc_ac_c* enemy) {
     return pl != nullptr && enemy != nullptr && !fopAcM_otherBgCheck(pl, enemy);
 }
 
+bool safe_ground_at_heading(const fopAc_ac_c* actor, s16 heading, float distance) {
+    dBgS_ObjGndChk gndChk;
+    cXyz probe(actor->current.pos.x + distance * cM_ssin(heading),
+               actor->current.pos.y + 100.0f,
+               actor->current.pos.z + distance * cM_scos(heading));
+    gndChk.SetPos(&probe);
+    const float groundY = dComIfG_Bgsp().GroundCross(&gndChk);
+    return groundY != -G_CM3D_F_INF && groundY >= actor->current.pos.y - 120.0f;
+}
+
 // --- Bokoblin (daE_OC_c) ---
 // Native E_OC_ACTION: WAIT=0, WALK=1, TALK=2, FIND=3, ATTACK=4, DAMAGE=5, BIG_DAMAGE=6, DEATH=9.
 HookAction bokoblin_action_pre(ModContext*, void* args, void*, void*) {
@@ -82,7 +96,6 @@ HookAction bokoblin_action_pre(ModContext*, void* args, void*, void*) {
 
     if (actor->mActionMode == 3 && actor->mOcState == 4) {
         if (!d.hasAttackReservation) {
-            // Prevent unreserved pack members from initiating overlapping simultaneous swings.
             actor->field_0x6c2 = std::max<s16>(actor->field_0x6c2, 12);
         } else if (d.intent == Intent::PunishHeal) {
             actor->field_0x6c2 = 0;
@@ -93,25 +106,33 @@ HookAction bokoblin_action_pre(ModContext*, void* args, void*, void*) {
     return HOOK_CONTINUE;
 }
 
-void bokoblin_action_post(ModContext*, void* args, void*, void*) {
+// Steer inside executeFind post-hook BEFORE daE_OC_c::action() integrates position & collision!
+void bokoblin_find_post(ModContext*, void* args, void*, void*) {
     auto* actor = mods::arg<daE_OC_c*>(args, 0);
     if (!enabled_in_gameplay() || !actor || !actor->mpMorf) return;
-    // Only steer while in active pursuit with no wall-avoidance or leash return active.
     if (actor->mActionMode != 3 || actor->mOcState != 4 ||
-        actor->field_0x6ce != 0 || actor->field_0x6e3 != 0) {
+        actor->field_0x6ce != 0 || actor->field_0x6e3 != 0 || actor->checkWaterSurface()) {
         return;
     }
 
     const Decision d = g_model.decision_for(
         static_cast<uint32_t>(fopAcM_GetID(actor)), reinterpret_cast<uintptr_t>(actor));
     if (d.intent == Intent::FlankLeft || d.intent == Intent::FlankRight) {
-        const s16 playerAngle = fopAcM_searchPlayerAngleY(actor);
-        actor->current.angle.y = static_cast<s16>(playerAngle + d.steerOffsetAngle);
-        actor->speedF = std::clamp(actor->speedF, 8.0f, 14.0f);
+        const s16 flankHeading =
+            static_cast<s16>(fopAcM_searchPlayerAngleY(actor) + d.steerOffsetAngle);
+        if (safe_ground_at_heading(actor, flankHeading, 180.0f)) {
+            actor->current.angle.y = flankHeading;
+            actor->speedF = std::clamp(actor->speedF, 8.0f, 13.0f);
+        }
     } else if (d.role == Role::Support && d.intent == Intent::Pressure) {
         const float dist = fopAcM_searchPlayerDistanceXZ(actor);
         if (dist < profiles::kBokoblin.supportPreferredRange - 80.0f) {
-            actor->speedF = std::min(actor->speedF, -2.5f);
+            const s16 backHeading = static_cast<s16>(actor->shape_angle.y + 0x8000);
+            if (safe_ground_at_heading(actor, backHeading, 160.0f)) {
+                actor->speedF = std::min(actor->speedF, -2.5f);
+            } else {
+                actor->speedF = 0.0f;
+            }
         } else if (dist < profiles::kBokoblin.supportPreferredRange + 40.0f) {
             actor->speedF = std::min(actor->speedF, 0.0f);
         }
@@ -119,8 +140,6 @@ void bokoblin_action_post(ModContext*, void* args, void*, void*) {
 }
 
 // --- Lizalfos (e_dn_class) ---
-// Native Action: NORMAL=0, FIGHT_RUN=3, ATTACK_0=4, ATTACK=5, TAIL_ATTACK=6, GUARD=7, JUMP=8,
-// DRAWBACK=12, WOLFBITE=13, S_DAMAGE=20, DAMAGE=21, BACKDROP=23, WATER=24, GAKEJUMP=25.
 HookAction lizalfos_action_pre(ModContext*, void* args, void*, void*) {
     auto* dn = mods::arg<e_dn_class*>(args, 0);
     if (!enabled_in_gameplay() || !dn || !dn->anm_p) return HOOK_CONTINUE;
@@ -159,7 +178,8 @@ HookAction lizalfos_action_pre(ModContext*, void* args, void*, void*) {
     return HOOK_CONTINUE;
 }
 
-void lizalfos_action_post(ModContext*, void* args, void*, void*) {
+// Steer inside e_dn_fight_run post-hook BEFORE action() integrates velocity & collision!
+void lizalfos_fight_run_post(ModContext*, void* args, void*, void*) {
     auto* dn = mods::arg<e_dn_class*>(args, 0);
     if (!enabled_in_gameplay() || !dn || !dn->anm_p) return;
     fopEn_enemy_c* enemy = &dn->actor;
@@ -168,11 +188,14 @@ void lizalfos_action_post(ModContext*, void* args, void*, void*) {
     const Decision d = g_model.decision_for(
         static_cast<uint32_t>(fopAcM_GetID(enemy)), reinterpret_cast<uintptr_t>(enemy));
     if (d.intent == Intent::FlankLeft || d.intent == Intent::FlankRight) {
-        enemy->current.angle.y = static_cast<s16>(dn->search_angle_y + d.steerOffsetAngle);
-        enemy->speedF = std::clamp(enemy->speedF, 9.0f, 15.0f);
+        const s16 flankHeading = static_cast<s16>(dn->search_angle_y + d.steerOffsetAngle);
+        if (safe_ground_at_heading(enemy, flankHeading, 180.0f)) {
+            enemy->current.angle.y = flankHeading;
+            enemy->speedF = std::clamp(enemy->speedF, 9.0f, 14.0f);
+        }
     } else if (d.role == Role::Support && d.intent == Intent::Pressure &&
                dn->pl_dir < profiles::kLizalfos.supportPreferredRange) {
-        enemy->speedF = std::min(enemy->speedF, 4.0f);
+        enemy->speedF = std::min(enemy->speedF, 3.0f);
     }
 }
 
@@ -214,7 +237,7 @@ HookAction dynalfos_action_pre(ModContext*, void* args, void*, void*) {
     return HOOK_CONTINUE;
 }
 
-void dynalfos_action_post(ModContext*, void* args, void*, void*) {
+void dynalfos_fight_run_post(ModContext*, void* args, void*, void*) {
     auto* mf = mods::arg<e_mf_class*>(args, 0);
     if (!enabled_in_gameplay() || !mf || !mf->mpModelMorf) return;
     fopEn_enemy_c* enemy = &mf->actor;
@@ -223,11 +246,14 @@ void dynalfos_action_post(ModContext*, void* args, void*, void*) {
     const Decision d = g_model.decision_for(
         static_cast<uint32_t>(fopAcM_GetID(enemy)), reinterpret_cast<uintptr_t>(enemy));
     if (d.intent == Intent::FlankLeft || d.intent == Intent::FlankRight) {
-        enemy->current.angle.y = static_cast<s16>(mf->mYAngleToPlayer + d.steerOffsetAngle);
-        enemy->speedF = std::clamp(enemy->speedF, 9.0f, 15.0f);
+        const s16 flankHeading = static_cast<s16>(mf->mYAngleToPlayer + d.steerOffsetAngle);
+        if (safe_ground_at_heading(enemy, flankHeading, 180.0f)) {
+            enemy->current.angle.y = flankHeading;
+            enemy->speedF = std::clamp(enemy->speedF, 9.0f, 14.0f);
+        }
     } else if (d.role == Role::Support && d.intent == Intent::Pressure &&
                mf->mPlayerDistance < profiles::kDynalfos.supportPreferredRange) {
-        enemy->speedF = std::min(enemy->speedF, 4.0f);
+        enemy->speedF = std::min(enemy->speedF, 3.0f);
     }
 }
 
@@ -264,9 +290,15 @@ HookAction darknut_action_pre(ModContext*, void* args, void*, void*) {
 
     if (act == daB_TN_c::ACT_CHASEH || act == daB_TN_c::ACT_CHASEL) {
         if (!d.hasAttackReservation) {
-            // Coordinate multi-Darknut rooms (Cave of Ordeals / Hyrule Castle) so at most
-            // maxSimultaneousAttackers commit to swings while teammates strafe laterally.
-            tn->mTimer3 = std::max(tn->mTimer3, 15);
+            tn->mTimer3 = std::max(tn->mTimer3, 18);
+            // Keep unreserved multi-Darknut teammates out of the < 250 close-range shield-bash
+            // trigger zone by encouraging native backstep / lateral strafe spacing.
+            if (obs.distanceToPlayer < 270.0f && act == daB_TN_c::ACT_CHASEH &&
+                tn->mActionMode2 != daB_TN_c::ACTION2_3_e &&
+                tn->mActionMode2 != daB_TN_c::ACTION2_4_e &&
+                tn->mActionMode2 < daB_TN_c::ACTION2_100_e) {
+                tn->mActionMode2 = daB_TN_c::ACTION2_3_e;
+            }
         } else if (d.intent == Intent::PunishHeal) {
             tn->mTimer3 = 0;
         } else if (d.intent == Intent::Attack && tn->mTimer3 > 12) {
@@ -341,11 +373,11 @@ Decision decision_for(const fopAc_ac_c* actor) {
 
 ModResult install() {
     ModResult r = mods::hook::add_pre<BokoblinAction>(bokoblin_action_pre);
-    if (r == MOD_OK) r = mods::hook::add_post<BokoblinAction>(bokoblin_action_post);
+    if (r == MOD_OK) r = mods::hook::add_post<BokoblinFind>(bokoblin_find_post);
     if (r == MOD_OK) r = mods::hook::add_pre<LizalfosAction>(lizalfos_action_pre);
-    if (r == MOD_OK) r = mods::hook::add_post<LizalfosAction>(lizalfos_action_post);
+    if (r == MOD_OK) r = mods::hook::add_post<hooks::LizalfosFightRun>(lizalfos_fight_run_post);
     if (r == MOD_OK) r = mods::hook::add_pre<DynalfosAction>(dynalfos_action_pre);
-    if (r == MOD_OK) r = mods::hook::add_post<DynalfosAction>(dynalfos_action_post);
+    if (r == MOD_OK) r = mods::hook::add_post<hooks::DynalfosFightRun>(dynalfos_fight_run_post);
     if (r == MOD_OK) r = mods::hook::add_pre<DarknutAction>(darknut_action_pre);
     if (r == MOD_OK) {
         r = svc_save->observe_saves(mod_ctx, on_save_loaded, on_save_loaded, nullptr, nullptr, nullptr);

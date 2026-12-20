@@ -9,7 +9,9 @@
 #include "d/d_com_inf_game.h"
 #include "d/d_item_data.h"
 #include "d/d_meter2_info.h"
+#include "d/d_stage.h"
 #include "economy/merchant_model.hpp"
+#include "f_op/f_op_overlap_mng.h"
 #include "healing/flask.hpp"
 #include "progression/growth.hpp"
 #include "progression/rewards.hpp"
@@ -33,12 +35,18 @@ void set_slot_item(u8 slot, u8 item) {
     if (item != dItemNo_NONE_e) {
         dComIfGs_onItemFirstBit(item);
     }
+    for (int j = 0; j < 3; ++j) {
+        if (dComIfGs_getSelectItemIndex(j) == slot) {
+            dComIfGp_setSelectItem(j);
+        }
+    }
 }
 
 void equip_full_loadout(ModContext*, void*) {
     if (!sandbox_ready()) return;
 
-    // 1. Swords, Shields, and all three Tunics.
+    // 1. Swords, Shields, and all three Tunics (setting collect flags 0, 1, 2 so Pause Collection
+    //    and Magic Armor's Arcane Ward recognize all three tunics immediately).
     dComIfGs_onItemFirstBit(dItemNo_SWORD_e);
     dComIfGs_onItemFirstBit(dItemNo_MASTER_SWORD_e);
     dComIfGs_setCollectSword(COLLECT_ORDON_SWORD);
@@ -50,12 +58,17 @@ void equip_full_loadout(ModContext*, void*) {
     dComIfGs_setCollectShield(COLLECT_ORDON_SHIELD);
     dComIfGs_setCollectShield(COLLECT_HYLIAN_SHIELD);
     dMeter2Info_setShield(dItemNo_HYLIA_SHIELD_e, false);
+    if (auto* link = daAlink_getAlinkActorClass()) {
+        link->setShieldChange();
+    }
 
     dComIfGs_onItemFirstBit(dItemNo_WEAR_CASUAL_e);
     dComIfGs_onItemFirstBit(dItemNo_WEAR_KOKIRI_e);
-    dComIfGs_setCollectClothes(KOKIRI_CLOTHES_FLAG);
     dComIfGs_onItemFirstBit(dItemNo_WEAR_ZORA_e);
     dComIfGs_onItemFirstBit(dItemNo_ARMOR_e);
+    dComIfGs_setCollectClothes(KOKIRI_CLOTHES_FLAG);
+    dComIfGs_setCollectClothes(1);  // Zora Armor
+    dComIfGs_setCollectClothes(2);  // Magic Armor
     if (dComIfGs_getSelectEquipClothes() == dItemNo_WEAR_CASUAL_e) {
         dMeter2Info_setCloth(dItemNo_WEAR_KOKIRI_e, false);
         if (auto* py = daPy_getPlayerActorClass()) {
@@ -63,7 +76,7 @@ void equip_full_loadout(ModContext*, void*) {
         }
     }
 
-    // 2. All 7 Hidden Skills + Free Transformation (M_077) + Twilight cleared.
+    // 2. All 7 Hidden Skills + Midna Ride / Portal Warp / Free Transform + Temple clears for respec & Lake Hylia water.
     constexpr u16 kSkillFlags[] = {
         dSv_event_flag_c::F_0338,  // Shield Attack
         dSv_event_flag_c::F_0339,  // Ending Blow
@@ -76,8 +89,12 @@ void equip_full_loadout(ModContext*, void*) {
     for (u16 flag : kSkillFlags) {
         dComIfGs_onEventBit(flag);
     }
+    dComIfGs_onEventBit(dSv_event_flag_c::M_021);  // First Portal Warp (enables World Map Z warp)
+    dComIfGs_onEventBit(dSv_event_flag_c::M_067);  // First Midna Demo (enables Midna ride & transform)
     dComIfGs_onEventBit(dSv_event_flag_c::M_077);  // Free human <-> Wolf transform & human warp
-    dComIfGs_onEventBit(0x1E08);                   // Forest Temple clear (unlocks Ordon Spring respec)
+    dComIfGs_onCollectCrystal(0);                  // Fused Shadow 1 (unlocks Ordon Spring respec)
+    dComIfGs_onEventBit(0x0602);                   // Forest Temple clear
+    dComIfGs_onEventBit(0x0904);                   // Lakebed Temple clear (fills Lake Hylia with water)
     auto& statusB = dComIfGs_getSaveData()->getPlayer().getPlayerStatusB();
     statusB.mTransformLevelFlag |= 0x0F;
     statusB.mDarkClearLevelFlag |= 0x07;
@@ -91,19 +108,18 @@ void equip_full_loadout(ModContext*, void*) {
     set_slot_item(SLOT_5, dItemNo_HAWK_EYE_e);
     set_slot_item(SLOT_6, dItemNo_IRONBALL_e);
     set_slot_item(SLOT_8, dItemNo_COPY_ROD_e);
-    set_slot_item(SLOT_9, dItemNo_HOOKSHOT_e);
+    set_slot_item(SLOT_9, dItemNo_NONE_e);         // Double Clawshots replace single Clawshot slot
     set_slot_item(SLOT_10, dItemNo_W_HOOKSHOT_e);
     set_slot_item(SLOT_15, dItemNo_NORMAL_BOMB_e);
     set_slot_item(SLOT_16, dItemNo_WATER_BOMB_e);
     set_slot_item(SLOT_17, dItemNo_POKE_BOMB_e);
-    set_slot_item(SLOT_20, dItemNo_FISHING_ROD_1_e);
+    if (dComIfGs_getItem(SLOT_20, false) == dItemNo_NONE_e) {
+        set_slot_item(SLOT_20, dItemNo_FISHING_ROD_1_e);
+    }
     set_slot_item(SLOT_21, dItemNo_HORSE_FLUTE_e);
     set_slot_item(SLOT_23, dItemNo_PACHINKO_e);
 
-    if (dComIfGs_getItem(SLOT_11, false) == dItemNo_NONE_e) {
-        set_slot_item(SLOT_11, dItemNo_RED_BOTTLE_e);
-    }
-    for (u8 slot : {u8(SLOT_12), u8(SLOT_13), u8(SLOT_14)}) {
+    for (u8 slot : {u8(SLOT_11), u8(SLOT_12), u8(SLOT_13), u8(SLOT_14)}) {
         if (dComIfGs_getItem(slot, false) == dItemNo_NONE_e) {
             set_slot_item(slot, dItemNo_EMPTY_BOTTLE_e);
         }
@@ -124,11 +140,14 @@ void equip_full_loadout(ModContext*, void*) {
     dComIfGs_setMaxOil(21600);
     dComIfGs_setOil(21600);
 
-    // 4. Sacred Flask, Arcane Ward, and +3 Unassigned Growth Blessings.
+    // 4. Sacred Flask (bottleSlot is a raw inventory index in SLOT_11..SLOT_14, or 255 for auto-claim),
+    //    Arcane Ward, and +3 Unassigned Growth Blessings.
     if (progression::ready()) {
         progression::growth::ensure();
         auto& m = progression::model();
-        if (m.bottleSlot >= 4) m.bottleSlot = 0;
+        if (m.bottleSlot < SLOT_11 || m.bottleSlot > SLOT_14) {
+            m.bottleSlot = 255;
+        }
         if (m.unassigned() < 3) {
             m.add_growth((3 - m.unassigned()) * 5);
         }
@@ -252,7 +271,17 @@ constexpr ArenaPreset kArenas[] = {
 
 void warp_to_arena(ModContext*, void* userData) {
     if (!sandbox_ready() || !userData) return;
+    if (dComIfGp_isEnableNextStage() || fopOvlpM_IsDoingReq() != 0) return;
     const auto* arena = static_cast<const ArenaPreset*>(userData);
+    if (std::strcmp(arena->stage, "D_MN06B") == 0) {
+        // Clear Temple of Time middle-boss defeated flag in both persistent LV6 save and active stage memory
+        // so the Darknut always respawns—even when re-warping directly from inside D_MN06B!
+        dComIfGs_getSaveData()->getSave(dStage_SaveTbl_LV6).getBit().offStageBossEnemy2();
+        if (const char* cur = dComIfGp_getStartStageName();
+            cur != nullptr && std::strcmp(cur, "D_MN06B") == 0) {
+            dComIfGs_offStageMiddleBoss();
+        }
+    }
     dComIfGp_setNextStage(arena->stage, arena->point, arena->room, -1);
 }
 

@@ -1,6 +1,10 @@
 // Movement behavior adapted from Dusklight v2.0.3's d_a_alink_hang.inc
 // and d_a_alink_dusk.cpp. All feature decisions use our own saved controls.
 #include "movement/quality.hpp"
+
+#include <algorithm>
+
+#include "core/hooks.hpp"
 #include "core/tuning.hpp"
 #include "d/actor/d_a_alink.h"
 #include "d/actor/d_a_midna.h"
@@ -21,6 +25,8 @@ DEFINE_HOOK(&daAlink_c::procHangStartInit, HangStart);
 DEFINE_HOOK(&daAlink_c::procClimbUpStartInit, ClimbUpStart);
 DEFINE_HOOK(&daAlink_c::procClimbDownStartInit, ClimbDownStart);
 DEFINE_HOOK(&daAlink_c::handleQuickTransform, QuickTransform);
+DEFINE_HOOK(&daAlink_c::procBootsEquipInit, BootsEquipInit);
+DEFINE_HOOK(&daAlink_c::checkBootsMoveAnime, CheckBootsMoveAnime);
 
 template<int Kind>
 HookAction speed_before(ModContext*, void* args, void* result, void*) {
@@ -107,6 +113,41 @@ HookAction transform_before(ModContext*, void* args, void*, void*) {
     if (allowed) link->procCoMetamorphoseInit();
     return HOOK_SKIP_ORIGINAL;
 }
+
+void boots_equip_after(ModContext*, void* args, void* result, void*) {
+    if (!is_active() || !tuning::get().fastIronBoots || !result || !*static_cast<int*>(result)) {
+        return;
+    }
+    auto* link = mods::arg<daAlink_c*>(args, 0);
+    if (!link || link->checkEventRun()) return;
+    link->mUnderFrameCtrl[0].setRate(link->mUnderFrameCtrl[0].getRate() * 1.75f);
+}
+
+void boots_move_anime_after(ModContext*, void* args, void* result, void*) {
+    if (!is_active() || !tuning::get().fastIronBoots || !result || !*static_cast<BOOL*>(result)) {
+        return;
+    }
+    auto* link = mods::arg<daAlink_c*>(args, 0);
+    const int mode = mods::arg<int>(args, 1);
+    if (mode != 1 || !link || link->checkEventRun() || !link->checkEquipHeavyBoots() ||
+        link->checkDkCaught2Anime() || link->checkIronBallWaitAnime()) {
+        return;
+    }
+    *static_cast<BOOL*>(result) = FALSE;
+}
+
+void stick_data_after(ModContext*, void* args, void*, void*) {
+    if (!is_active() || !tuning::get().fastIronBoots) return;
+    auto* link = mods::arg<daAlink_c*>(args, 0);
+    if (!link || link->checkEventRun() || !link->checkEquipHeavyBoots() ||
+        link->checkIronBallWaitAnime()) {
+        return;
+    }
+    if (link->mHeavySpeedMultiplier > 0.01f && link->mHeavySpeedMultiplier < 1.0f) {
+        link->mStickValue = std::min(1.0f, link->mStickValue / link->mHeavySpeedMultiplier);
+        link->mHeavySpeedMultiplier = 1.0f;
+    }
+}
 }
 
 ModResult install() {
@@ -120,6 +161,9 @@ ModResult install() {
     if (r == MOD_OK) r = mods::hook::add_post<ClimbUpStart>(climb_start_after);
     if (r == MOD_OK) r = mods::hook::add_post<ClimbDownStart>(climb_start_after);
     if (r == MOD_OK) r = mods::hook::add_pre<QuickTransform>(transform_before);
+    if (r == MOD_OK) r = mods::hook::add_post<BootsEquipInit>(boots_equip_after);
+    if (r == MOD_OK) r = mods::hook::add_post<CheckBootsMoveAnime>(boots_move_anime_after);
+    if (r == MOD_OK) r = mods::hook::add_post<hooks::StickData>(stick_data_after);
     return r;
 }
 }

@@ -2,13 +2,14 @@
 // Source commit: 9bb214d47617c9bc295d22facf36c35d17661e5a.
 // Adapted to the Definitive Overhaul game mode, shared hooks and tuning.
 #include "integration.hpp"
+#include "core/hooks.hpp"
 #include "d/actor/d_a_e_mf.h"
 #include "d/d_com_inf_game.h"
 #include "f_pc/f_pc_name.h"
 
 namespace remaster::combat::enemies {
 namespace {
-DEFINE_HOOK_SYMBOL("e_mf_fight_run", void(e_mf_class*), FightRunHook);
+using FightRunHook = remaster::hooks::DynalfosFightRun;
 bool eligible(fopAc_ac_c* base) {
     const auto& a = *reinterpret_cast<e_mf_class*>(base);
     return a.mpModelMorf != nullptr && a.field_0x728 == 0 && a.field_0x820 == 0 &&

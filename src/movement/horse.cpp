@@ -12,6 +12,8 @@
 namespace remaster::movement::horse {
 namespace {
 DEFINE_HOOK(&daHorse_c::setSpeedAndAngle, HorseMovement);
+DEFINE_HOOK(&daAlink_c::procHorseRideInit, HorseRideInit);
+DEFINE_HOOK(&daAlink_c::procHorseGetOffInit, HorseGetOffInit);
 struct Capture { void* args; daHorse_c* horse; s16 angle,shape; bool eligible; };
 std::vector<Capture> g_calls;
 bool allowed(daHorse_c* horse) {
@@ -58,12 +60,36 @@ void movement_post(ModContext*,void* args,void* result,void*) {
     horse->current.angle.y=responsiveness::extend_turn(saved.angle,horse->current.angle.y,horse->m_padStickAngleY,scale);
     horse->shape_angle.y=responsiveness::extend_turn(saved.shape,horse->shape_angle.y,horse->m_padStickAngleY,scale);
 }
+
+void horse_ride_init_post(ModContext*, void* args, void* result, void*) {
+    if (!is_active() || !tuning::get().fastHorseMount || !result || !*static_cast<int*>(result)) {
+        return;
+    }
+    auto* link = mods::arg<daAlink_c*>(args, 0);
+    if (!link || link->checkEventRun() || !link->checkHorseRide()) return;
+    if (auto* horse = static_cast<daHorse_c*>(link->getRideActor());
+        horse && horse->checkRodeoMode()) {
+        return;
+    }
+    link->mUnderFrameCtrl[0].setRate(std::min(1.65f, link->mUnderFrameCtrl[0].getRate() * 1.5f));
+}
+
+void horse_getoff_init_post(ModContext*, void* args, void* result, void*) {
+    if (!is_active() || !tuning::get().fastHorseMount || !result || !*static_cast<int*>(result)) {
+        return;
+    }
+    auto* link = mods::arg<daAlink_c*>(args, 0);
+    if (!link || link->checkEventRun() || !link->checkHorseRide()) return;
+    link->mUnderFrameCtrl[0].setRate(std::min(1.65f, link->mUnderFrameCtrl[0].getRate() * 1.5f));
+}
 }
 void reset() { g_calls.clear(); }
 ModResult install() {
     auto r=mods::hook::add_pre<HorseMovement>(movement_pre);
     if (r==MOD_OK) r=mods::hook::add_post<HorseMovement>(movement_post);
     if (r==MOD_OK) r=mods::hook::add_pre<hooks::Shared2>(chase_pre);
+    if (r==MOD_OK) r=mods::hook::add_post<HorseRideInit>(horse_ride_init_post);
+    if (r==MOD_OK) r=mods::hook::add_post<HorseGetOffInit>(horse_getoff_init_post);
     return r;
 }
 }

@@ -10,6 +10,7 @@
 #include "d/actor/d_a_e_oc.h"
 #include "d/d_cc_d.h"
 #include "f_op/f_op_actor_mng.h"
+#include "f_pc/f_pc_name.h"
 #include "services.hpp"
 
 namespace remaster::combat::item_roles {
@@ -88,23 +89,50 @@ roles::CombatItem classify_collider(dCcD_GObjInf* collider) {
     if (collider->ChkAtType(AT_TYPE_NORMAL_SWORD | AT_TYPE_MASTER_SWORD | AT_TYPE_SHIELD_ATTACK)) {
         return roles::CombatItem::None;
     }
-    if (collider->ChkAtType(AT_TYPE_IRON_BALL)) return roles::CombatItem::BallAndChain;
-    if (collider->ChkAtType(AT_TYPE_BOMB)) return roles::CombatItem::Bomb;
-    if (collider->ChkAtType(AT_TYPE_ARROW)) return roles::CombatItem::Bow;
-    if (collider->ChkAtType(AT_TYPE_HOOKSHOT)) return roles::CombatItem::Clawshot;
-    if (collider->ChkAtType(AT_TYPE_BOOMERANG | AT_TYPE_40)) return roles::CombatItem::Boomerang;
+    fopAc_ac_c* ac = collider->GetAc();
+    if (!ac) return roles::CombatItem::None;
+    auto* link = daAlink_getAlinkActorClass();
+    const s16 actorName = fopAcM_GetName(ac);
+
+    if (collider->ChkAtType(AT_TYPE_IRON_BALL) && ac == link) {
+        return roles::CombatItem::BallAndChain;
+    }
+    if (collider->ChkAtType(AT_TYPE_BOMB) &&
+        (actorName == fpcNm_NBOMB_e || actorName == fpcNm_ARROW_e)) {
+        return roles::CombatItem::Bomb;
+    }
+    if (collider->ChkAtType(AT_TYPE_ARROW) && actorName == fpcNm_ARROW_e) {
+        return roles::CombatItem::Bow;
+    }
+    if (collider->ChkAtType(AT_TYPE_HOOKSHOT) && ac == link) {
+        return roles::CombatItem::Clawshot;
+    }
+    if (collider->ChkAtType(AT_TYPE_BOOMERANG) && actorName == fpcNm_BOOMERANG_e) {
+        return roles::CombatItem::Boomerang;
+    }
+    if (collider->ChkAtType(AT_TYPE_SPINNER) &&
+        (ac == link || actorName == fpcNm_SPINNER_e)) {
+        return roles::CombatItem::Spinner;
+    }
+    if (collider->ChkAtType(AT_TYPE_COPY_ROD) && ac == link) {
+        return roles::CombatItem::DominionRod;
+    }
     return roles::CombatItem::None;
+}
+
+roles::ItemPressureTracker::Evaluation consume_item(const fopAc_ac_c* target,
+                                                    roles::CombatItem item) {
+    if (!enabled() || !target || item == roles::CombatItem::None) return {};
+    return g_tracker.try_apply(
+        static_cast<uint32_t>(fopAcM_GetID(const_cast<fopAc_ac_c*>(target))),
+        reinterpret_cast<uintptr_t>(target),
+        item);
 }
 
 roles::ItemPressureTracker::Evaluation evaluate_hit(const fopAc_ac_c* target,
                                                     dCcD_GObjInf* collider) {
     if (!enabled() || !target || !collider) return {};
-    const roles::CombatItem item = classify_collider(collider);
-    if (item == roles::CombatItem::None) return {};
-    return g_tracker.try_apply(
-        static_cast<uint32_t>(fopAcM_GetID(const_cast<fopAc_ac_c*>(target))),
-        reinterpret_cast<uintptr_t>(target),
-        item);
+    return consume_item(target, classify_collider(collider));
 }
 
 void tick() {

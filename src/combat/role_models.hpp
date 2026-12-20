@@ -15,6 +15,8 @@ enum class CombatItem : uint8_t {
     Clawshot,
     Bow,
     Bomb,
+    Spinner,
+    DominionRod,
 };
 
 struct ItemSpec {
@@ -39,6 +41,10 @@ inline constexpr ItemSpec spec_for_item(CombatItem item) {
         return {item, 22.0f, 75, true, true, true};
     case CombatItem::Boomerang:
         return {item, 16.0f, 75, false, true, false};
+    case CombatItem::Spinner:
+        return {item, 24.0f, 45, false, true, false};
+    case CombatItem::DominionRod:
+        return {item, 32.0f, 30, false, true, false};
     case CombatItem::None:
         break;
     }
@@ -126,7 +132,7 @@ public:
 
 private:
     struct TargetWindow {
-        static constexpr size_t kSlots = 6;
+        static constexpr size_t kSlots = 8;
         uint32_t actorId = 0;
         uintptr_t generation = 0;
         int cooldownByItem[kSlots]{};

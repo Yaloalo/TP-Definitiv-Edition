@@ -40,6 +40,7 @@ DEFINE_HOOK(&daAlink_c::checkNoSubjectModeCamera, CheckNoSubjectModeCamera);
 DEFINE_HOOK(&daAlink_c::checkNotHeavyBootsStage, CheckNotHeavyBootsStage);
 DEFINE_HOOK(&daAlink_c::checkHookshotStickBG, CheckHookshotStickBG);
 DEFINE_HOOK(&daAlink_c::checkRoomOnly, CheckRoomOnly);
+DEFINE_HOOK(&daAlink_c::setNormalSpeedF, SetNormalSpeedF);
 DEFINE_HOOK(&daAlink_c::procGrassWhistleWait, ProcGrassWhistleWait);
 DEFINE_HOOK(&daAlink_c::setLight, SetLight);
 DEFINE_HOOK(&dCamera_c::ChangeModeOK, ChangeModeOK);
@@ -52,6 +53,7 @@ namespace {
 ConfigVarHandle g_cvar_stage_first_person = 0;
 ConfigVarHandle g_cvar_interior_normal_movement = 0;
 ConfigVarHandle g_cvar_unrestricted_clawshots = 0;
+thread_local unsigned g_indoor_speed_depth = 0;
 
 bool unrestricted_items_enabled() {
     return is_active() && tuning::get().unrestrictedItems;
@@ -65,19 +67,19 @@ bool stage_first_person_enabled() {
 }
 
 bool interior_normal_movement_enabled() {
-    if (!is_active()) return false;
-    auto* link = daAlink_getAlinkActorClass();
-    if (link != nullptr && (link->checkEventRun() || link->checkPlayerDemoMode())) {
-        return false;
-    }
-    if (tuning::get().indoorFullSpeed) {
-        return true;
-    }
     if (!unrestricted_items_enabled()) return false;
     bool enabled = false;
     return g_cvar_interior_normal_movement != 0 &&
            svc_config->get_bool(mod_ctx, g_cvar_interior_normal_movement, &enabled) == MOD_OK &&
            enabled;
+}
+
+bool indoor_speed_bypass_active() {
+    if (!is_active() || !tuning::get().indoorFullSpeed || g_indoor_speed_depth == 0) {
+        return false;
+    }
+    auto* link = daAlink_getAlinkActorClass();
+    return link == nullptr || (!link->checkEventRun() && !link->checkPlayerDemoMode());
 }
 
 bool unrestricted_clawshots_enabled() {
@@ -642,12 +644,26 @@ void replace_check_hookshot_stick_bg(ModContext*, void* args, void* retval, void
 // separate Castle Town and special dungeon no-battle-room restrictions.
 void replace_check_room_only(ModContext*, void*, void* retval, void*) {
     auto& result = *static_cast<bool*>(retval);
-    if (interior_normal_movement_enabled()) {
+    // indoorFullSpeed only bypasses checkRoomOnly inside daAlink_c::setNormalSpeedF so
+    // indoor A-button "Put Away", stairs/counter auto-jump guards, and non-battle item rules
+    // remain completely intact unless the full "Move Normally in Houses" cvar is toggled on.
+    if (interior_normal_movement_enabled() || indoor_speed_bypass_active()) {
         result = false;
         return;
     }
 
     result = CheckRoomOnly::g_orig();
+}
+
+HookAction on_set_normal_speed_pre(ModContext*, void*, void*, void*) {
+    ++g_indoor_speed_depth;
+    return HOOK_CONTINUE;
+}
+
+void on_set_normal_speed_post(ModContext*, void*, void*, void*) {
+    if (g_indoor_speed_depth > 0) {
+        --g_indoor_speed_depth;
+    }
 }
 
 void replace_set_start_proc_init(ModContext*, void* args, void* retval, void*) {
@@ -966,6 +982,14 @@ ModResult install() {
     install_hook(
         mods::hook_replace<CheckRoomOnly>(svc_hook, replace_check_room_only),
         "failed to install CheckRoomOnly");
+
+    install_hook(
+        mods::hook_add_pre<SetNormalSpeedF>(svc_hook, on_set_normal_speed_pre),
+        "failed to install SetNormalSpeedF pre-hook");
+
+    install_hook(
+        mods::hook_add_post<SetNormalSpeedF>(svc_hook, on_set_normal_speed_post),
+        "failed to install SetNormalSpeedF post-hook");
 
     install_hook(
         mods::hook_replace<ProcGrassWhistleWait>(svc_hook, replace_proc_grass_whistle_wait),

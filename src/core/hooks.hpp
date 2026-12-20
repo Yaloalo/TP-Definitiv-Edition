@@ -1,6 +1,8 @@
 #pragma once
 #include "services.hpp"
 #include "d/actor/d_a_alink.h"
+#include "d/actor/d_a_e_dn.h"
+#include "d/actor/d_a_e_mf.h"
 #include "d/actor/d_a_e_oc.h"
 #include "d/d_meter2_draw.h"
 #include "d/d_meter_map.h"
@@ -29,4 +31,6 @@ struct Shared1 : mods::Hook<&dMeter2Draw_c::draw> { static void* resolved_target
 struct Shared2 : mods::Hook<&cLib_chaseF> { static void* resolved_target(); };
 struct Shared3 : mods::Hook<&cLib_addCalcAngleS2> { static void* resolved_target(); };
 struct Shared4 : mods::Hook<&fopAcM_createChild> { static void* resolved_target(); };
+struct LizalfosFightRun : mods::NamedHook<"e_dn_fight_run", void(e_dn_class*)> { static void* resolved_target(); };
+struct DynalfosFightRun : mods::NamedHook<"e_mf_fight_run", void(e_mf_class*)> { static void* resolved_target(); };
 }

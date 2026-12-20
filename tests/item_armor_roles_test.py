@@ -37,15 +37,17 @@ u8 dComIfGs_getSelectEquipClothes() { return g_clothes; }
 bool g_active = true, g_running = true;
 float g_staminaCurrent = 100.0f, g_drained = 0.0f;
 
-struct daAlink_c {
+struct daPy_py_c { static constexpr int FLG2_UNK_80000 = 0x80000; };
+struct daAlink_c : daPy_py_c {
     enum {
         PROC_WAIT, PROC_CLIMB_MOVE_UPDOWN, PROC_CLIMB_MOVE_SIDE, PROC_LADDER_MOVE,
         PROC_HANG_MOVE, PROC_ROOF_HANG_FRONT_MOVE, PROC_ROOF_HANG_SIDE_MOVE,
         PROC_WOLF_ROPE_MOVE, PROC_SWIM_MOVE, PROC_WOLF_SWIM_MOVE
     };
     u16 mProcID = PROC_SWIM_MOVE;
-    bool wolf = false, swimDash = true, event = false, demo = false;
+    bool wolf = false, sumo = false, swimDash = true, event = false, demo = false;
     bool checkWolf() { return wolf; }
+    bool checkNoResetFlg2(int f) { return f == FLG2_UNK_80000 && sumo; }
     bool checkSwimDashMode() { return swimDash; }
     bool checkWolfSwimDashAnime() { return swimDash; }
     bool checkEventRun() { return event; }
@@ -115,10 +117,17 @@ int main() {
     remaster::movement::traversal::tick(&link);
     assert(g_drained > 0.49f); // Hero's Clothes still pays normal swim-dash stamina
 
-    // Wolf form never inherits human tunic bonuses.
+    // Wolf form and barechested sumo state never inherit human tunic bonuses.
     link.wolf = true;
     assert(remaster::combat::armor_roles::adjust_dodge_cost(&link, 20) == 20);
     link.wolf = false;
+    link.sumo = true;
+    assert(remaster::combat::armor_roles::adjust_dodge_cost(&link, 20) == 20);
+    link.sumo = false;
+
+    // Spinner (24 posture) and Dominion Rod (32 posture) item specs are registered cleanly.
+    assert(spec_for_item(CombatItem::Spinner).stanceImpact == 24.0f && spec_for_item(CombatItem::Spinner).interruptsWindup);
+    assert(spec_for_item(CombatItem::DominionRod).stanceImpact == 32.0f && spec_for_item(CombatItem::DominionRod).interruptsWindup);
 
     // Zora Armor: zero swim-dash stamina drain, -15% physical damage, full 1.0f scale on fire/ice hits!
     g_clothes = dItemNo_WEAR_ZORA_e;
@@ -149,8 +158,10 @@ struct ModContext {};
 enum HookAction { HOOK_CONTINUE, HOOK_SKIP_ORIGINAL };
 struct { uint32_t mCounter0 = 1; } g_Counter;
 constexpr int fpcNm_E_DN_e = 10, fpcNm_E_MF_e = 11, fpcNm_B_TN_e = 12;
+constexpr int fpcNm_NBOMB_e = 20, fpcNm_ARROW_e = 21, fpcNm_BOOMERANG_e = 22, fpcNm_SPINNER_e = 23, fpcNm_Obj_Carry_e = 99;
 constexpr int AT_TYPE_NORMAL_SWORD = 1, AT_TYPE_MASTER_SWORD = 2, AT_TYPE_SHIELD_ATTACK = 4;
-constexpr int AT_TYPE_IRON_BALL = 8, AT_TYPE_BOMB = 16, AT_TYPE_ARROW = 32, AT_TYPE_HOOKSHOT = 64, AT_TYPE_BOOMERANG = 128, AT_TYPE_40 = 256;
+constexpr int AT_TYPE_IRON_BALL = 8, AT_TYPE_BOMB = 16, AT_TYPE_ARROW = 32, AT_TYPE_HOOKSHOT = 64;
+constexpr int AT_TYPE_BOOMERANG = 128, AT_TYPE_40 = 256, AT_TYPE_SPINNER = 512, AT_TYPE_COPY_ROD = 1024;
 
 struct fopAc_ac_c { int id = 1, name = 0; };
 struct fopEn_enemy_c : fopAc_ac_c {
@@ -170,12 +181,18 @@ int fopAcM_searchPlayerAngleY(fopAc_ac_c*) { return 0x2222; }
 std::map<int, fopAc_ac_c*> g_live;
 fopAc_ac_c* fopAcM_SearchByID(int id) { return g_live.contains(id) ? g_live[id] : nullptr; }
 
-struct dCcD_GObjInf { int type = AT_TYPE_IRON_BALL; bool ChkAtType(int t) { return (type & t) != 0; } } g_col;
+struct dCcD_GObjInf {
+    int type = AT_TYPE_IRON_BALL;
+    fopAc_ac_c* ac = nullptr;
+    bool ChkAtType(int t) { return (type & t) != 0; }
+    fopAc_ac_c* GetAc() { return ac; }
+} g_col;
 struct Sphere {
     bool hit = false;
     dCcD_GObjInf* obj = &g_col;
     fopAc_ac_c* owner = nullptr;
     int ChkTgHit() { return hit ? 1 : 0; }
+    void ClrTgHit() { hit = false; }
     dCcD_GObjInf* GetTgHitObj() { return obj; }
     fopAc_ac_c* GetTgHitAc() { return owner; }
 };
@@ -268,6 +285,7 @@ roles::CombatItem classify_collider(dCcD_GObjInf*);
             "before_bokoblin_damage",
             "after_bokoblin_damage",
             "classify_collider",
+            "consume_item",
             "evaluate_hit",
             "tick",
             "reset",
@@ -285,7 +303,8 @@ struct Contact {
     fopAc_ac_c* actor = nullptr;
     uint64_t serial = 0;
     float impact = 0;
-    bool bash = false, attacking = false, itemHit = false, breaksArmorGuard = false, interruptsWindup = false, grantsHeadLock = false;
+    bool bash = false, attacking = false;
+    roles::CombatItem item = roles::CombatItem::None;
 };
 std::vector<Contact> g_dnContacts, g_mfContacts, g_tnContacts;
 """
@@ -327,13 +346,20 @@ int main() {
     using namespace remaster::combat;
 
     // 1. Gale Boomerang interrupts attacking Bokoblin once, then rejects spam during cooldown.
-    daE_OC_c oc; oc.id = 1; oc.mSphs_cc[0].hit = true; g_col.type = AT_TYPE_BOOMERANG;
+    fopAc_ac_c boomActor{50, fpcNm_BOOMERANG_e};
+    fopAc_ac_c potActor{51, fpcNm_Obj_Carry_e};
+    daE_OC_c oc; oc.id = 1; oc.mSphs_cc[0].hit = true; g_col.type = AT_TYPE_BOOMERANG; g_col.ac = &boomActor;
     daE_OC_c* ocArg = &oc;
     item_roles::before_bokoblin_damage(nullptr, &ocArg, nullptr, nullptr);
     oc.mActionMode = 5; oc.field_0x6cc = 10;
     item_roles::after_bokoblin_damage(nullptr, &ocArg, nullptr, nullptr);
     assert(g_ocLastImpact == 16.0f && g_ocLastHeadLock);
 
+    // Thrown pots (daObjCarry_c with AT_TYPE_IRON_BALL) are rejected as non-player items!
+    g_col.type = AT_TYPE_IRON_BALL; g_col.ac = &potActor;
+    assert(item_roles::classify_collider(&g_col) == roles::CombatItem::None);
+
+    g_col.type = AT_TYPE_BOOMERANG; g_col.ac = &boomActor;
     g_ocLastImpact = 0.0f; oc.mActionMode = 4; oc.field_0x6cc = 0;
     item_roles::before_bokoblin_damage(nullptr, &ocArg, nullptr, nullptr);
     oc.mActionMode = 5; oc.field_0x6cc = 10;
@@ -342,21 +368,29 @@ int main() {
 
     // 2. Ball & Chain cracks Armored Darknut's front shield guard open (mTimer12 >= 60, field_0xaa8 = true)!
     daB_TN_c tn; tn.id = 2; tn.name = fpcNm_B_TN_e; tn.mSphA[0].hit = true;
-    g_col.type = AT_TYPE_IRON_BALL;
+    g_col.type = AT_TYPE_IRON_BALL; g_col.ac = &g_link;
     daB_TN_c* tnArg = &tn;
     stance::adapters::before_tn_damage(nullptr, &tnArg, nullptr, nullptr);
     tn.mActionMode1 = daB_TN_c::ACT_GUARDH; // vanilla blocked from the front
     stance::adapters::after_tn_damage(nullptr, &tnArg, nullptr, nullptr);
     assert(tn.mTimer12 >= 60 && tn.field_0xaa8 && tn.mActionMode1 == daB_TN_c::ACT_GUARDH);
 
-    // 3. Ball & Chain smashes through Dynalfos shield guard (field_0xf5c, mAction == 7 -> drawback 12)!
+    // Dominion Rod arcane swing staggers Armored Darknut windup (mTimer12 >= 35, mTimer9 >= 15)!
+    tn.mTimer12 = 0; tn.mTimer9 = 0; tn.mActionMode1 = daB_TN_c::ACT_ATTACKH;
+    tn.mSphA[0].hit = false; tn.mSphB[0].hit = true;
+    g_col.type = AT_TYPE_COPY_ROD; g_col.ac = &g_link;
+    stance::adapters::before_tn_damage(nullptr, &tnArg, nullptr, nullptr);
+    stance::adapters::after_tn_damage(nullptr, &tnArg, nullptr, nullptr);
+    assert(tn.mTimer12 >= 35 && tn.mTimer9 >= 15);
+
+    // 3. Ball & Chain smashes through Dynalfos active shield guard EVEN when field_0x6c8 == 4!
     e_mf_class mf; mf.actor.id = 3; mf.actor.name = fpcNm_E_MF_e; mf.field_0xf5c.hit = true;
-    mf.mAction = 3;
+    mf.mAction = 7; mf.field_0x6c8 = 4; // active ACTION_GUARD sets field_0x6c8 = 5 -> ticks to 4
+    g_col.type = AT_TYPE_IRON_BALL; g_col.ac = &g_link;
     e_mf_class* mfArg = &mf;
     stance::adapters::before_mf_damage(nullptr, &mfArg, nullptr, nullptr);
-    mf.mAction = 7; // blocked with shield
     stance::adapters::after_mf_damage(nullptr, &mfArg, nullptr, nullptr);
-    assert(mf.mAction == 12 && mf.actor.headLock);
+    assert(mf.mAction == 12 && mf.actor.headLock && !mf.field_0xf5c.hit);
 }
 """
 )

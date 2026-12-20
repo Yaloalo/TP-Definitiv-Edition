@@ -33,4 +33,8 @@ DEFINE_HOOK(&cLib_addCalcAngleS2, Shared3Metadata);
 void* Shared3::resolved_target() { return Shared3Metadata::resolved_target(); }
 DEFINE_HOOK(&fopAcM_createChild, Shared4Metadata);
 void* Shared4::resolved_target() { return Shared4Metadata::resolved_target(); }
+DEFINE_HOOK_SYMBOL("e_dn_fight_run", void(e_dn_class*), LizalfosFightRunMetadata);
+void* LizalfosFightRun::resolved_target() { return LizalfosFightRunMetadata::resolved_target(); }
+DEFINE_HOOK_SYMBOL("e_mf_fight_run", void(e_mf_class*), DynalfosFightRunMetadata);
+void* DynalfosFightRun::resolved_target() { return DynalfosFightRunMetadata::resolved_target(); }
 }

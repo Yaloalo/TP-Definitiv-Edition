@@ -1,32 +1,18 @@
 # Remaining gameplay roadmap
 
-Updated 2026-10-14. Economy/dialogue 0.12.0 and Link techniques 0.13.0
-are committed; the first Bokoblin stance prototype is 0.14.0, with review fixes in 0.14.1. This compares the owner's
+Updated 2026-12-20 (`0.18.0`). This compares the owner's
 [design vision](DESIGN_VISION.md) with the actual
 [implemented modules](INTEGRATION.md). Status is stated per item below.
-Existing settings/helpers are a starting point, not a
-claim that the larger redesign is complete. Graphics remain a separate track.
+Graphics remain a separate track.
 
-## Current combat prototype and next milestone
+## Implemented through 0.18.0 (automated QA & host ABI verified; runtime playtesting active)
 
-The owner approved the Souls/Elden Ring-inspired direction and shared enemy AI
-architecture in [COMBAT_AND_ENEMY_AI.md](COMBAT_AND_ENEMY_AI.md). The owner approved D1 A, D2 A, D3 B, D4 A, D5 A and D6 B, authorizing implementation. The economy/dialogue milestone is complete at the
-automated-candidate level.
-
-The first Bokoblin adapter now implements stamina decisions, dedicated heavy
-attacks and guard counters, timed Shield Attack, hidden stance and native
-knockdown/punish. All seven skills have mapped roles in this supported encounter;
-see [COMBAT_IMPLEMENTATION.md](COMBAT_IMPLEMENTATION.md) for scope and limits.
-Both independent reviews are complete; their concrete correctness findings are
-addressed in 0.14.1. Runtime combat feel remains pending. Further combat
-development and balance changes require owner discussion. Keep native death,
-armor, training and story reactions intact. Then add shared intent selection
-and a small group director; expand through per-enemy adapters.
-
-Validate contacts, multihits, exhaustion, break recovery, unsupported actors,
-actor lifecycle, save/load and mode switching. Playtest controls and readability
-before scaling up. A shared stance model does not make every native stagger or
-death transition universally safe.
+- **UI, HUD & Launcher (`0.14.3`)**: Clean widescreen HUD corner layout, 7-tab `Overhaul` F1 settings window (including `Playtest` 1-click loadout & arena warps), Rofi launcher entry, Ordon Spring `OVERLAP3` black-screen fix, and C-Stick Free Camera preservation.
+- **Core Combat, Stamina & Wolf Parity (`0.13.0`–`0.14.3`, audited in `0.18.0`)**: Stamina management, manual shield (`R`) + untargeted `R+X`/`R+Y` item combos, dedicated Heavy Attacks and Guard Counters (including sheathed auto-draw), Great Spin below full HP, and Wolf attack/dodge stamina + i-frames.
+- **Shared Enemy AI Director & Expanded Stance/Parry (`0.15.0`, audited in `0.18.0`)**: Simultaneous-attacker reservation cap, lateral cliff-safe flanking, support spacing, observable heal-punish reactions, and hidden posture/timed-parry adapters across **Bokoblin**, **Lizalfos**, **Dynalfos**, and **Darknut** (including `procGuardBreakInit` parries on guard-breaking strikes).
+- **Combat Item Roles, Spinner/Dominion Rod & Armor Identities (`0.16.0` & `0.18.0`)**: Player-owned collider roles with per-target anti-stunlock cooldowns for **Ball & Chain**, **Bombs**, **Clawshot**, **Bow**, **Gale Boomerang**, **Spinner**, and **Dominion Rod**; off-rail **Overworld Spinner** cruise & stamina boost; **Dominion Rod** arcane staff stagger; and distinct **Hero's Clothes**, **Zora Armor**, and **Magic Armor** (Arcane Ward) roles.
+- **No-Grind Healing, Supplies & Economy (`0.11.0`–`0.12.0`, audited in `0.18.0`)**: Renewable Sacred Flask, Sacred Rest Stones, passive emergency recovery, out-of-combat ammo/oil regeneration, 278-location curated permanent rewards, Heart <-> Stamina growth blessings & Ordon Spring respec, and rare-treasure merchants/dialogue.
+- **Pacing, Movement & Audio Friction QoL (`0.17.0`–`0.18.0`)**: Post-Master Sword **Human Portal Warping** (preserving human form on arrival), faster Midna talk appear/exit, scoped **Full-Speed Indoor Movement**, **Fast Iron Boots** movement & equip, **Faster Epona Mount & Dismount**, **Silenced Low-HP Beep**, and **Uninterrupted *Midna's Lament* BGM**.
 
 ## Smaller, contained improvements
 
