@@ -40,7 +40,7 @@ struct dSv_event_flag_c {
     static constexpr u16 F_0338 = 338, F_0339 = 339, F_0340 = 340, F_0341 = 341, F_0342 = 342, F_0343 = 343, F_0344 = 344;
     static constexpr u16 M_021 = 21, M_067 = 67, M_077 = 77;
 };
-constexpr int dStage_SaveTbl_LV6 = 6;
+constexpr int dStage_SaveTbl_LV4 = 4, dStage_SaveTbl_LV6 = 6, dStage_SaveTbl_LV9 = 9;
 
 bool g_active = true, g_hasSave = true;
 std::string g_stage = "F_SP108";
@@ -72,6 +72,7 @@ const char* dComIfGp_getStartStageName() { return g_stage.c_str(); }
 void dComIfGs_setItem(int s, u8 i) { g_slots[s] = i; }
 void dComIfGp_setItem(int s, u8 i) { g_slots[s] = i; }
 u8 dComIfGs_getItem(int s, bool) { return g_slots[s]; }
+void dComIfGs_setLineUpItem() {}
 u8 dComIfGs_getSelectItemIndex(int) { return 255; }
 void dComIfGp_setSelectItem(int) {}
 void dComIfGs_onItemFirstBit(u8) {}
@@ -98,6 +99,10 @@ void dComIfGs_setLife(u16 v) { g_life = v; }
 bool dComIfGp_isEnableNextStage() { return false; }
 int fopOvlpM_IsDoingReq() { return 0; }
 void dComIfGs_offStageMiddleBoss() { g_save.lv6Bit.middleBossCleared = false; }
+s8 g_initedDanStage = -1;
+bool g_ganonPhase4Sw = false;
+void dComIfGs_initDan(s8 st) { g_initedDanStage = st; }
+void dComIfGs_onSaveDunSwitch(int sw) { if (sw == 1) g_ganonPhase4Sw = true; }
 void dComIfGp_setNextStage(const char* st, s16 pt, s8 rm, s8) { g_warpedStage = st; g_warpedPoint = pt; g_warpedRoom = rm; }
 
 namespace remaster {
@@ -113,7 +118,7 @@ namespace healing { void normalize_bottles() {} void refill(bool) { g_life = 20;
 namespace combat::ward { void refill() { progression::g_m.wardCharges = 3; } }
 namespace combat::stamina { void reset() {} }
 namespace debug::sandbox {
-struct ArenaPreset { const char* label; const char* help; const char* stage; s16 point; s8 room; };
+struct ArenaPreset { const char* label; const char* help; const char* stage; s16 point; s8 room; s8 layer = -1; };
 """
     + "".join(
         function(src, name)
@@ -168,6 +173,10 @@ int main() {
 
     warp_to_arena(nullptr, &testArena);
     assert(g_warpedStage == "D_MN06B" && g_warpedRoom == 51 && g_warpedPoint == 0 && !g_save.lv6Bit.middleBossCleared);
+
+    ArenaPreset ganonArena{"Ganon", "Help", "D_MN09B", 0, 0};
+    warp_to_arena(nullptr, &ganonArena);
+    assert(g_warpedStage == "D_MN09B" && g_initedDanStage == dStage_SaveTbl_LV9 && g_ganonPhase4Sw);
 }
 """
 )

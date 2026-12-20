@@ -1,5 +1,7 @@
 #include "combat/stance.hpp"
+#include "combat/boss_duels.hpp"
 #include "combat/item_roles.hpp"
+#include "combat/secondary_stance.hpp"
 #include "combat/stance_adapters.hpp"
 #include "combat/stance_model.hpp"
 #include "combat/techniques.hpp"
@@ -150,10 +152,14 @@ bool owns_bokoblin(fopAc_ac_c* actor) {
     return active() && actor && fopAcM_GetName(actor) == fpcNm_E_OC_e;
 }
 bool owns_stance(fopAc_ac_c* actor) {
-    return owns_bokoblin(actor) || adapters::owns(actor);
+    return owns_bokoblin(actor) || adapters::owns(actor) || secondary::owns(actor) ||
+           boss_duels::owns(actor);
 }
 bool parry(fopAc_ac_c* attacker, daAlink_c* link) {
-    if (adapters::parry(attacker, link)) return true;
+    if (adapters::parry(attacker, link) || secondary::parry(attacker, link) ||
+        boss_duels::parry(attacker, link)) {
+        return true;
+    }
     if (!tuning::get().combatTechniques || !owns_bokoblin(attacker) || !link || link->checkWolf()) return false;
     auto* actor = static_cast<daE_OC_c*>(attacker);
     if (!player::input_allowed() || !actor->mpMorf || actor->health <= 1 || actor->checkCutDownHitFlg()) return false;
@@ -189,6 +195,8 @@ void apply_item_pressure(daE_OC_c* actor, uint64_t serial, float impact, bool gr
 }
 void tick() {
     adapters::tick();
+    secondary::tick();
+    boss_duels::tick();
     item_roles::tick();
     if (!active()) { g_states.clear(); return; }
     if (!player::input_allowed()) return;
@@ -197,12 +205,21 @@ void tick() {
         else { it->second.state.tick(); ++it; }
     }
 }
-void reset() { g_states.clear(); g_contacts.clear(); adapters::reset(); item_roles::reset(); }
+void reset() {
+    g_states.clear();
+    g_contacts.clear();
+    adapters::reset();
+    secondary::reset();
+    boss_duels::reset();
+    item_roles::reset();
+}
 ModResult install() {
     auto r = mods::hook::add_pre<hooks::BokoblinDamage>(before_damage);
     if (r == MOD_OK) r = mods::hook::add_post<hooks::BokoblinDamage>(after_damage);
     if (r == MOD_OK) r = mods::hook::add_pre<DeleteBokoblin>(deleted);
     if (r == MOD_OK) r = adapters::install();
+    if (r == MOD_OK) r = secondary::install();
+    if (r == MOD_OK) r = boss_duels::install();
     if (r == MOD_OK) r = item_roles::install();
     if (r == MOD_OK) r = svc_save->observe_saves(mod_ctx, loaded, loaded, nullptr, nullptr, nullptr);
     return r;

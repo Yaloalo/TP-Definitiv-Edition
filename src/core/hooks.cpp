@@ -37,4 +37,6 @@ DEFINE_HOOK_SYMBOL("e_dn_fight_run", void(e_dn_class*), LizalfosFightRunMetadata
 void* LizalfosFightRun::resolved_target() { return LizalfosFightRunMetadata::resolved_target(); }
 DEFINE_HOOK_SYMBOL("e_mf_fight_run", void(e_mf_class*), DynalfosFightRunMetadata);
 void* DynalfosFightRun::resolved_target() { return DynalfosFightRunMetadata::resolved_target(); }
+DEFINE_HOOK(&daE_VA_c::damage_check, DeathSwordDamageMetadata);
+void* DeathSwordDamage::resolved_target() { return DeathSwordDamageMetadata::resolved_target(); }
 }

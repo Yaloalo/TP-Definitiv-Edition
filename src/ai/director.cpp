@@ -11,12 +11,17 @@
 #include "core/player.hpp"
 #include "core/tuning.hpp"
 #include "d/actor/d_a_alink.h"
+#include "d/actor/d_a_b_gg.h"
 #include "d/actor/d_a_b_tn.h"
 #include "d/actor/d_a_e_dn.h"
+#include "d/actor/d_a_e_gi.h"
+#include "d/actor/d_a_e_kk.h"
 #include "d/actor/d_a_e_mf.h"
 #include "d/actor/d_a_e_oc.h"
+#include "d/actor/d_a_e_sf.h"
 #include "d/d_bg_s_gnd_chk.h"
 #include "d/d_com_inf_game.h"
+#include "d/d_item.h"
 #include "f_op/f_op_actor_mng.h"
 #include "f_pc/f_pc_name.h"
 #include "services.hpp"
@@ -29,6 +34,11 @@ DEFINE_HOOK(&daE_OC_c::executeFind, BokoblinFind);
 DEFINE_HOOK_SYMBOL("src/d/actor/d_a_e_dn.cpp#action", void(e_dn_class*), LizalfosAction);
 DEFINE_HOOK_SYMBOL("src/d/actor/d_a_e_mf.cpp#action", void(e_mf_class*), DynalfosAction);
 DEFINE_HOOK(&daB_TN_c::action, DarknutAction);
+DEFINE_HOOK_SYMBOL("src/d/actor/d_a_e_sf.cpp#action", void(e_sf_class*), StalfosAction);
+DEFINE_HOOK_SYMBOL("src/d/actor/d_a_e_sf.cpp#e_sf_fight_run", void(e_sf_class*), StalfosFightRun);
+DEFINE_HOOK(&daE_KK_c::action, ChilfosAction);
+DEFINE_HOOK(&daB_GG_c::Action, AeralfosAction);
+DEFINE_HOOK(&daE_GI_c::action, RedeadAction);
 
 DirectorModel g_model;
 std::string g_stage;
@@ -308,6 +318,179 @@ HookAction darknut_action_pre(ModContext*, void* args, void*, void*) {
     return HOOK_CONTINUE;
 }
 
+// --- Stalfos (e_sf_class) ---
+HookAction stalfos_action_pre(ModContext*, void* args, void*, void*) {
+    auto* sf = mods::arg<e_sf_class*>(args, 0);
+    if (!enabled_in_gameplay() || !sf || !sf->mpModelMorf || sf->mDemoMode != 0) {
+        return HOOK_CONTINUE;
+    }
+    fopEn_enemy_c* enemy = &sf->actor;
+
+    EnemyObservation obs{};
+    obs.actorId = static_cast<uint32_t>(fopAcM_GetID(enemy));
+    obs.generation = reinterpret_cast<uintptr_t>(enemy);
+    obs.profileName = fpcNm_E_SF_e;
+    obs.distanceToPlayer = fopAcM_searchPlayerDistanceXZ(enemy);
+    obs.relativeAngleToPlayer =
+        static_cast<int16_t>(fopAcM_searchPlayerAngleY(enemy) - enemy->shape_angle.y);
+    obs.alive = enemy->health > 0 && sf->mAction < 0x1E;
+    obs.alert = sf->mAction == 3 || sf->mAction == 4 || sf->mAction == 5 ||
+                sf->mAction == 7 || sf->mAction == 8 || sf->mAction == 20;
+    obs.hasLineOfSight = line_of_sight(enemy);
+    obs.inCommittedAttack = sf->mAction == 4 || sf->mAction == 5;
+    obs.inDamageOrDown = sf->mAction == 8 || sf->mAction == 20 ||
+                         sf->mInvulnerabilityTimer > 0 || enemy->checkCutDownHitFlg();
+    obs.inScriptedOrTransition = sf->mAction >= 0x1E || sf->mDemoMode != 0;
+
+    g_model.observe(obs, profiles::kStalfos);
+    const Decision d = g_model.decision_for(obs.actorId, obs.generation);
+
+    if (sf->mAction == 3 && sf->mActionPhase >= 0) {
+        if (!d.hasAttackReservation) {
+            sf->mTimers[2] = std::max<s16>(sf->mTimers[2], 14);
+        } else if (d.intent == Intent::PunishHeal) {
+            sf->mTimers[2] = 0;
+        } else if (d.intent == Intent::Attack && sf->mTimers[2] > 10) {
+            sf->mTimers[2] = 10;
+        }
+    }
+    return HOOK_CONTINUE;
+}
+
+void stalfos_fight_run_post(ModContext*, void* args, void*, void*) {
+    auto* sf = mods::arg<e_sf_class*>(args, 0);
+    if (!enabled_in_gameplay() || !sf || !sf->mpModelMorf || sf->mDemoMode != 0) return;
+    fopEn_enemy_c* enemy = &sf->actor;
+    if (sf->mAction != 3 || sf->mActionPhase != 1 || sf->mBgc.ChkWallHit() != 0) return;
+
+    const Decision d = g_model.decision_for(
+        static_cast<uint32_t>(fopAcM_GetID(enemy)), reinterpret_cast<uintptr_t>(enemy));
+    if (d.intent == Intent::FlankLeft || d.intent == Intent::FlankRight) {
+        const s16 flankHeading = static_cast<s16>(sf->mPlayerAngleY + d.steerOffsetAngle);
+        if (safe_ground_at_heading(enemy, flankHeading, 180.0f)) {
+            enemy->current.angle.y = flankHeading;
+            enemy->speedF = std::clamp(enemy->speedF, 8.0f, 13.0f);
+        }
+    } else if (d.role == Role::Support && d.intent == Intent::Pressure &&
+               sf->mPlayerDistanceXZ < profiles::kStalfos.supportPreferredRange) {
+        enemy->speedF = std::min(enemy->speedF, 3.0f);
+    }
+}
+
+// --- Chilfos (daE_KK_c) ---
+HookAction chilfos_action_pre(ModContext*, void* args, void*, void*) {
+    auto* kk = mods::arg<daE_KK_c*>(args, 0);
+    if (!enabled_in_gameplay() || !kk || kk->field_0x679 == 1 ||
+        !kk->mpMorfSO || !kk->mpWeaponMorfSO) {
+        return HOOK_CONTINUE;
+    }
+    if (kk->field_0x679 == 2 && !checkItemGet(dItemNo_IRONBALL_e, 1)) {
+        return HOOK_CONTINUE;
+    }
+
+    EnemyObservation obs{};
+    obs.actorId = static_cast<uint32_t>(fopAcM_GetID(kk));
+    obs.generation = reinterpret_cast<uintptr_t>(kk);
+    obs.profileName = fpcNm_E_KK_e;
+    obs.distanceToPlayer = fopAcM_searchPlayerDistanceXZ(kk);
+    obs.relativeAngleToPlayer =
+        static_cast<int16_t>(fopAcM_searchPlayerAngleY(kk) - kk->shape_angle.y);
+    obs.alive = kk->health > 1 && kk->mActionMode < 10;
+    obs.alert = kk->mActionMode >= 2 && kk->mActionMode <= 8;
+    obs.hasLineOfSight = line_of_sight(kk);
+    obs.inCommittedAttack = kk->mActionMode == 8 || (kk->mActionMode == 3 && kk->mMoveMode <= 2);
+    obs.inDamageOrDown = kk->mActionMode == 5 || kk->mActionMode == 7 ||
+                         kk->mDamageTimer > 0 || kk->checkCutDownHitFlg();
+    obs.inScriptedOrTransition = kk->mActionMode == 1 || kk->mActionMode >= 9;
+
+    g_model.observe(obs, profiles::kChilfos);
+    const Decision d = g_model.decision_for(obs.actorId, obs.generation);
+
+    if (kk->mActionMode == 0 && kk->mMoveMode == 1) {
+        if (!d.hasAttackReservation) {
+            kk->field_0x672 = std::max<s16>(kk->field_0x672, 15);
+        } else if (d.intent == Intent::PunishHeal) {
+            kk->field_0x672 = 0;
+        } else if (d.intent == Intent::Attack && kk->field_0x672 > 10) {
+            kk->field_0x672 = 10;
+        }
+    }
+    return HOOK_CONTINUE;
+}
+
+// --- Aeralfos (daB_GG_c) ---
+HookAction aeralfos_action_pre(ModContext*, void* args, void*, void*) {
+    auto* gg = mods::arg<daB_GG_c*>(args, 0);
+    if (!enabled_in_gameplay() || !gg || !gg->mpModelMorf) return HOOK_CONTINUE;
+
+    EnemyObservation obs{};
+    obs.actorId = static_cast<uint32_t>(fopAcM_GetID(gg));
+    obs.generation = reinterpret_cast<uintptr_t>(gg);
+    obs.profileName = fpcNm_B_GG_e;
+    obs.distanceToPlayer = fopAcM_searchPlayerDistanceXZ(gg);
+    obs.relativeAngleToPlayer =
+        static_cast<int16_t>(fopAcM_searchPlayerAngleY(gg) - gg->shape_angle.y);
+    obs.alive = gg->health > 1 && gg->mSubAction != 4;
+    obs.alert = gg->mAction <= 1 && gg->mSubAction >= 1 && gg->mSubAction <= 3;
+    obs.hasLineOfSight = line_of_sight(gg);
+    obs.inCommittedAttack = gg->mAction <= 1 && gg->mSubAction == 2;
+    obs.inDamageOrDown = (gg->mAction <= 1 && gg->mSubAction == 3) ||
+                         gg->field_0x5cc > 0 || fopAcM_checkHookCarryNow(gg);
+    obs.inScriptedOrTransition = gg->mAction >= 2 || gg->mCamMode != 0;
+
+    g_model.observe(obs, profiles::kAeralfos);
+    const Decision d = g_model.decision_for(obs.actorId, obs.generation);
+
+    if (gg->mAction == 0 && gg->mSubAction == 1 && gg->mMode == 1) {
+        if (!d.hasAttackReservation) {
+            gg->mTimers[0] = std::max<s16>(gg->mTimers[0], 18);
+        } else if (d.intent == Intent::PunishHeal) {
+            gg->mTimers[0] = 0;
+        } else if (d.intent == Intent::Attack && gg->mTimers[0] > 12) {
+            gg->mTimers[0] = 12;
+        }
+    }
+    return HOOK_CONTINUE;
+}
+
+// --- ReDead Knight (daE_GI_c) ---
+HookAction redead_action_pre(ModContext*, void* args, void*, void*) {
+    auto* gi = mods::arg<daE_GI_c*>(args, 0);
+    if (!enabled_in_gameplay() || !gi || !gi->mpModelMorf) return HOOK_CONTINUE;
+
+    EnemyObservation obs{};
+    obs.actorId = static_cast<uint32_t>(fopAcM_GetID(gi));
+    obs.generation = reinterpret_cast<uintptr_t>(gi);
+    obs.profileName = fpcNm_E_GI_e;
+    obs.distanceToPlayer = fopAcM_searchPlayerDistanceXZ(gi);
+    obs.relativeAngleToPlayer =
+        static_cast<int16_t>(fopAcM_searchPlayerAngleY(gi) - gi->shape_angle.y);
+    obs.alive = gi->health > 0 && !(gi->mActionMode == 4 && gi->mMoveMode >= 10);
+    obs.alert = gi->mActionMode >= 2 && gi->mActionMode <= 4;
+    obs.hasLineOfSight = line_of_sight(gi);
+    obs.inCommittedAttack = (gi->mActionMode == 3 && gi->mMoveMode <= 1) ||
+                            (gi->mActionMode == 2 && gi->mMoveMode == 2);
+    obs.inDamageOrDown = (gi->mActionMode == 4 && gi->mMoveMode < 10) ||
+                         gi->mActionMode == 5 || gi->mInvulnerabilityTimer > 0;
+    obs.inScriptedOrTransition = (gi->mActionMode == 0 && gi->mMoveMode < 2) ||
+                                 (gi->mActionMode == 4 && gi->mMoveMode >= 10);
+
+    g_model.observe(obs, profiles::kRedead);
+    const Decision d = g_model.decision_for(obs.actorId, obs.generation);
+
+    if ((gi->mActionMode == 2 && gi->mMoveMode == 1) ||
+        (gi->mActionMode == 3 && gi->mMoveMode == 7)) {
+        if (!d.hasAttackReservation) {
+            gi->field_0x684 = std::max(gi->field_0x684, 18);
+        } else if (d.intent == Intent::PunishHeal) {
+            gi->field_0x684 = 0;
+        } else if (d.intent == Intent::Attack && gi->field_0x684 > 12) {
+            gi->field_0x684 = 12;
+        }
+    }
+    return HOOK_CONTINUE;
+}
+
 void on_save_loaded(ModContext*, uint32_t, void*) {
     reset();
 }
@@ -379,6 +562,11 @@ ModResult install() {
     if (r == MOD_OK) r = mods::hook::add_pre<DynalfosAction>(dynalfos_action_pre);
     if (r == MOD_OK) r = mods::hook::add_post<hooks::DynalfosFightRun>(dynalfos_fight_run_post);
     if (r == MOD_OK) r = mods::hook::add_pre<DarknutAction>(darknut_action_pre);
+    if (r == MOD_OK) r = mods::hook::add_pre<StalfosAction>(stalfos_action_pre);
+    if (r == MOD_OK) r = mods::hook::add_post<StalfosFightRun>(stalfos_fight_run_post);
+    if (r == MOD_OK) r = mods::hook::add_pre<ChilfosAction>(chilfos_action_pre);
+    if (r == MOD_OK) r = mods::hook::add_pre<AeralfosAction>(aeralfos_action_pre);
+    if (r == MOD_OK) r = mods::hook::add_pre<RedeadAction>(redead_action_pre);
     if (r == MOD_OK) {
         r = svc_save->observe_saves(mod_ctx, on_save_loaded, on_save_loaded, nullptr, nullptr, nullptr);
     }

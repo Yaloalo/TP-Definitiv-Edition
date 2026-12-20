@@ -1,18 +1,19 @@
 # Remaining gameplay roadmap
 
-Updated 2026-12-20 (`0.18.0`). This compares the owner's
+Updated 2026-12-20 (`0.19.0`). This compares the owner's
 [design vision](DESIGN_VISION.md) with the actual
 [implemented modules](INTEGRATION.md). Status is stated per item below.
 Graphics remain a separate track.
 
-## Implemented through 0.18.0 (automated QA & host ABI verified; runtime playtesting active)
+## Implemented through 0.19.0 (automated QA & host ABI verified; runtime playtesting active)
 
-- **UI, HUD & Launcher (`0.14.3`)**: Clean widescreen HUD corner layout, 7-tab `Overhaul` F1 settings window (including `Playtest` 1-click loadout & arena warps), Rofi launcher entry, Ordon Spring `OVERLAP3` black-screen fix, and C-Stick Free Camera preservation.
+- **UI, HUD & Launcher (`0.14.3`–`0.19.0`)**: Clean widescreen HUD corner layout, 7-tab `Overhaul` F1 settings window (including `Playtest` 1-click loadout & 13 enemy/boss/mobility arena warps), Rofi launcher entry, Ordon Spring `OVERLAP3` black-screen fix, and C-Stick Free Camera preservation.
 - **Core Combat, Stamina & Wolf Parity (`0.13.0`–`0.14.3`, audited in `0.18.0`)**: Stamina management, manual shield (`R`) + untargeted `R+X`/`R+Y` item combos, dedicated Heavy Attacks and Guard Counters (including sheathed auto-draw), Great Spin below full HP, and Wolf attack/dodge stamina + i-frames.
-- **Shared Enemy AI Director & Expanded Stance/Parry (`0.15.0`, audited in `0.18.0`)**: Simultaneous-attacker reservation cap, lateral cliff-safe flanking, support spacing, observable heal-punish reactions, and hidden posture/timed-parry adapters across **Bokoblin**, **Lizalfos**, **Dynalfos**, and **Darknut** (including `procGuardBreakInit` parries on guard-breaking strikes).
-- **Combat Item Roles, Spinner/Dominion Rod & Armor Identities (`0.16.0` & `0.18.0`)**: Player-owned collider roles with per-target anti-stunlock cooldowns for **Ball & Chain**, **Bombs**, **Clawshot**, **Bow**, **Gale Boomerang**, **Spinner**, and **Dominion Rod**; off-rail **Overworld Spinner** cruise & stamina boost; **Dominion Rod** arcane staff stagger; and distinct **Hero's Clothes**, **Zora Armor**, and **Magic Armor** (Arcane Ward) roles.
+- **Shared Enemy AI Director & Full 8-Archetype Stance/Parry (`0.15.0` & `0.19.0`)**: Simultaneous-attacker reservation cap, lateral cliff-safe flanking, support spacing, observable heal-punish reactions, and hidden posture/timed-parry adapters across **Bokoblin**, **Lizalfos**, **Dynalfos**, **Darknut**, **Stalfos**, **Chilfos**, **Aeralfos**, and **ReDead Knight**.
+- **Signature Boss Posture & Parry Duels (`0.19.0`)**: Active frontal posture pressure, timed Shield Attack parries, and skill-based stagger openings for **Final Phase Sword Ganondorf** (no passive clash-waiting or fishing-rod gimmick), **Final Twin-Blade Zant**, **On-Foot King Bulblin**, and **Materialized Death Sword**, alongside existing **Boss Hard Mode** updates.
+- **Combat Item Roles, Spinner/Dominion Rod, Armor Identities & Live Quick-Swap (`0.16.0`–`0.19.0`)**: Player-owned collider roles with per-target anti-stunlock cooldowns for **Ball & Chain**, **Bombs**, **Clawshot**, **Bow**, **Gale Boomerang**, **Spinner**, and **Dominion Rod**; off-rail **Overworld Spinner** cruise & stamina boost; **Dominion Rod** arcane staff stagger; distinct **Hero's Clothes**, **Zora Armor**, and **Magic Armor** (Arcane Ward) roles; and in-fight **`L + D-Pad` Quick-Swap** (Tunic cycling, X/Y item cycling, and `Set 1 <-> Set 2` loadout pair hot-swap).
 - **No-Grind Healing, Supplies & Economy (`0.11.0`–`0.12.0`, audited in `0.18.0`)**: Renewable Sacred Flask, Sacred Rest Stones, passive emergency recovery, out-of-combat ammo/oil regeneration, 278-location curated permanent rewards, Heart <-> Stamina growth blessings & Ordon Spring respec, and rare-treasure merchants/dialogue.
-- **Pacing, Movement & Audio Friction QoL (`0.17.0`–`0.18.0`)**: Post-Master Sword **Human Portal Warping** (preserving human form on arrival), faster Midna talk appear/exit, scoped **Full-Speed Indoor Movement**, **Fast Iron Boots** movement & equip, **Faster Epona Mount & Dismount**, **Silenced Low-HP Beep**, and **Uninterrupted *Midna's Lament* BGM**.
+- **Pacing, 8-Tear Vessels, Veteran Ordon, Movement & Audio QoL (`0.17.0`–`0.19.0`)**: Curated **8-Tear Vessels** (`16 -> 8` per Vessel with paired-bead HUD and full Lanayru/Eldin sequence protection), **Veteran Ordon Pacing** (`10->3` / `20->5` goats, 1-fish cat quest, 2-hit slingshot drill, 1–2 strike scarecrow sword drill), post-Master Sword **Human Portal Warping**, faster Midna talk appear/exit, scoped **Full-Speed Indoor Movement**, **Fast Iron Boots**, **Faster Epona Mount & Dismount**, **Silenced Low-HP Beep**, and **Uninterrupted *Midna's Lament* BGM**.
 
 ## Smaller, contained improvements
 

@@ -221,7 +221,7 @@ void shorten_attack_interval(EnemySlowStep& step) {
     case fpcNm_B_GG_e:
         {
             auto& actor = *static_cast<daB_GG_c*>(step.actor);
-            shorten_timer(actor.mTimers[0]);
+            if (!ai::director::manages(&actor)) shorten_timer(actor.mTimers[0]);
             shorten_timer(actor.field_0x65a);
         }
         break;
@@ -229,7 +229,7 @@ void shorten_attack_interval(EnemySlowStep& step) {
         {
             auto& actor = *static_cast<daE_KK_c*>(step.actor);
             shorten_timer(actor.mTimer);
-            shorten_timer(actor.field_0x672);
+            if (!ai::director::manages(&actor)) shorten_timer(actor.field_0x672);
         }
         break;
     case fpcNm_E_WW_e:
@@ -264,7 +264,7 @@ void shorten_attack_interval(EnemySlowStep& step) {
     case fpcNm_E_SF_e: {
         auto& actor = *reinterpret_cast<e_sf_class*>(step.actor);
         shorten_timer(actor.mTimers[0]);
-        shorten_timer(actor.mTimers[2]);
+        if (!ai::director::manages(&actor.actor)) shorten_timer(actor.mTimers[2]);
         if (actor.mAction == 8 || actor.mAction == 9) shorten_timer(actor.mTimers[1]);
         break;
     }
@@ -286,8 +286,11 @@ void shorten_attack_interval(EnemySlowStep& step) {
         if (actor.mAction == 0 || actor.mMode >= 4) shorten_timer(actor.mGenericTimer);
         break;
     }
-    case fpcNm_E_GI_e:
-        shorten_timer(static_cast<daE_GI_c*>(step.actor)->field_0x684);
+    case fpcNm_E_GI_e: {
+        auto* gi = static_cast<daE_GI_c*>(step.actor);
+        if (!ai::director::manages(gi)) shorten_timer(gi->field_0x684);
+        break;
+    }
         break;
     case fpcNm_E_ZS_e: {
         auto& actor = *static_cast<daE_ZS_c*>(step.actor);

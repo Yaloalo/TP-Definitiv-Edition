@@ -7,7 +7,7 @@ if (NOT DEFINED CMAKE_BUILD_TYPE AND NOT DEFINED ENV{CMAKE_BUILD_TYPE})
     set(CMAKE_BUILD_TYPE "RelWithDebInfo" CACHE STRING "Build type")
 endif ()
 
-project(tp_remaster VERSION 0.18.0 LANGUAGES CXX)
+project(tp_remaster VERSION 0.19.0 LANGUAGES CXX)
 
 # Must match the Dusklight release the mod runs on: game structs and symbols are version-specific.
 if (NOT DUSKLIGHT_VERSION)
@@ -55,6 +55,8 @@ add_mod(tp_remaster
             src/combat/techniques.cpp
             src/combat/stance.cpp
             src/combat/stance_adapters.cpp
+            src/combat/secondary_stance.cpp
+            src/combat/boss_duels.cpp
             src/ai/director.cpp
             src/input/combat_controller.cpp
             src/combat/dodge.cpp
@@ -77,6 +79,7 @@ add_mod(tp_remaster
             src/pacing/transition_diagnostics.cpp
             src/pacing/quality.cpp
             src/pacing/portal_warp.cpp
+            src/pacing/ordon_streamline.cpp
             src/pacing/audio_qol.cpp
             src/pacing/tears.cpp
             src/input/mouse_controls.cpp
@@ -86,6 +89,7 @@ add_mod(tp_remaster
             src/presentation/compass_module.cpp
             src/items/unrestricted.cpp
             src/items/spinner_rod.cpp
+            src/items/quick_swap.cpp
         MOD_JSON "${CMAKE_CURRENT_BINARY_DIR}/mod.json"
         RES_DIR res
 )
@@ -117,6 +121,8 @@ if (BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING AND NOT MSVC)
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/pacing_traversal_qol_test.py")
     add_test(NAME playtest_sandbox
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/sandbox_callbacks_test.py")
+    add_test(NAME core_vision_overhaul
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/core_vision_overhaul_test.py")
     add_test(NAME launch_folder
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/prepare_mods_test.py")
     add_executable(progression_test tests/progression_model.cpp)

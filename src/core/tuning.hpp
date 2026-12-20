@@ -71,6 +71,8 @@ struct Values {
     bool noRupeeReturns = true;
     bool humanPortalWarp = true;
     bool fastMidnaExit = true;
+    bool eightTearVessels = true;
+    bool streamlinedOrdon = true;
     bool noLowHealthBeep = true;
     bool protectMidnasLament = true;
 
@@ -88,9 +90,12 @@ struct Values {
     bool manualShield = true;
     bool combatTechniques = true;
     bool hiddenStance = true;
+    bool bossDuels = true;
     bool combatItemRoles = true;
     bool armorRoles = true;
     int64_t bokoblinStance = 55, lizalfosStance = 65, dynalfosStance = 85, darknutStance = 100;
+    int64_t stalfosStance = 70, chilfosStance = 75, aeralfosStance = 85, redeadStance = 95;
+    int64_t ganondorfStance = 120, zantStance = 95, kingBulblinStance = 110, deathSwordStance = 95;
     int64_t parryWindowTicks = 6;
     int64_t heavyControllerButton = 9; // SDL3: Xbox LB=9, RB=10, L3=7, R3=8
     int64_t costHeavy = 28, costGuardCounter = 25, costBlock = 18, costGreatSpin = 40;
@@ -101,6 +106,7 @@ struct Values {
     bool bossHardMode = true;
 
     bool unrestrictedItems = true;
+    bool quickSwapLoadout = true;
     bool overworldSpinner = true;
     bool dominionRodStagger = true;
     bool controllerUi = true;

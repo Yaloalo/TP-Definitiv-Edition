@@ -124,6 +124,7 @@ void equip_full_loadout(ModContext*, void*) {
             set_slot_item(slot, dItemNo_EMPTY_BOTTLE_e);
         }
     }
+    dComIfGs_setLineUpItem();
 
     auto& itemMax = dComIfGs_getSaveData()->getPlayer().getItemMax();
     itemMax.mItemMax[0] = std::max<u8>(itemMax.mItemMax[0], 60);  // Arrows
@@ -208,6 +209,7 @@ struct ArenaPreset {
     const char* stage;
     s16 point;
     s8 room;
+    s8 layer = -1;
 };
 
 constexpr ArenaPreset kArenas[] = {
@@ -240,6 +242,20 @@ constexpr ArenaPreset kArenas[] = {
         33,
     },
     {
+        "Warp: Stalfos & ReDead Arena (Cave of Ordeals Fl. 32)",
+        "Tests Stalfos posture crumble + shield parries and ReDead Knight scream/broadsword hyper-armor stagger & parries.",
+        "D_SB01",
+        0,
+        31,
+    },
+    {
+        "Warp: Chilfos & Dual Aeralfos Arena (Cave of Ordeals Fl. 44)",
+        "Tests Chilfos ice-spear shatter/parries and Aeralfos aerial swoop parries, grounded faint breaks, and AI coordination.",
+        "D_SB01",
+        0,
+        43,
+    },
+    {
         "Warp: Multi-Darknut Stress Test (Cave of Ordeals Fl. 49)",
         "Tests Shared Enemy AI Director simultaneous attacker caps across multiple Darknuts.",
         "D_SB01",
@@ -247,8 +263,30 @@ constexpr ArenaPreset kArenas[] = {
         48,
     },
     {
+        "Warp: Boss Duel — Death Sword (Arbiter's Grounds)",
+        "Tests Death Sword greatsword slam timed parries and posture-break grounded knockdowns.",
+        "D_MN10B",
+        0,
+        51,
+    },
+    {
+        "Warp: Boss Duel — Final Zant (Twin-Blade Castle Phase)",
+        "Tests Zant twin-blade flurry & cyclone spin timed parries and posture-break exhaustion punishes.",
+        "D_MN08A",
+        25,
+        10,
+        9,
+    },
+    {
+        "Warp: Boss Duel — Final Sword Ganondorf (1v1 Field Duel)",
+        "Tests Final Phase Sword Ganondorf frontal posture pressure, timed Shield Attack parries, and clash-stagger punish windows.",
+        "D_MN09B",
+        0,
+        0,
+    },
+    {
         "Warp: Zora Armor Swim & Mobility (Lake Hylia)",
-        "Tests zero-stamina Zora Armor swim dash, Water Bombs, and unrestricted water items.",
+        "Tests zero-stamina Zora Armor swim dash, Overworld Spinner cruise/boost, and unrestricted water items.",
         "F_SP115",
         0,
         0,
@@ -274,15 +312,23 @@ void warp_to_arena(ModContext*, void* userData) {
     if (dComIfGp_isEnableNextStage() || fopOvlpM_IsDoingReq() != 0) return;
     const auto* arena = static_cast<const ArenaPreset*>(userData);
     if (std::strcmp(arena->stage, "D_MN06B") == 0) {
-        // Clear Temple of Time middle-boss defeated flag in both persistent LV6 save and active stage memory
-        // so the Darknut always respawns—even when re-warping directly from inside D_MN06B!
         dComIfGs_getSaveData()->getSave(dStage_SaveTbl_LV6).getBit().offStageBossEnemy2();
         if (const char* cur = dComIfGp_getStartStageName();
             cur != nullptr && std::strcmp(cur, "D_MN06B") == 0) {
             dComIfGs_offStageMiddleBoss();
         }
+    } else if (std::strcmp(arena->stage, "D_MN10B") == 0) {
+        dComIfGs_getSaveData()->getSave(dStage_SaveTbl_LV4).getBit().offStageBossEnemy2();
+        if (const char* cur = dComIfGp_getStartStageName();
+            cur != nullptr && std::strcmp(cur, "D_MN10B") == 0) {
+            dComIfGs_offStageMiddleBoss();
+        }
+    } else if (std::strcmp(arena->stage, "D_MN09B") == 0) {
+        // Pre-initialize LV9 mDan switch 1 so daB_GND_Create enters Phase 4 1v1 Sword Ganondorf directly.
+        dComIfGs_initDan(dStage_SaveTbl_LV9);
+        dComIfGs_onSaveDunSwitch(1);
     }
-    dComIfGp_setNextStage(arena->stage, arena->point, arena->room, -1);
+    dComIfGp_setNextStage(arena->stage, arena->point, arena->room, arena->layer);
 }
 
 ModResult add_button(UiElementHandle pane, const char* label, const char* help,

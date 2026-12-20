@@ -30,6 +30,7 @@
 #include "movement/sprint.hpp"
 #include "movement/quality.hpp"
 #include "pacing/audio_qol.hpp"
+#include "pacing/ordon_streamline.hpp"
 #include "pacing/portal_warp.hpp"
 #include "pacing/quality.hpp"
 #include "pacing/transition_diagnostics.hpp"
@@ -39,6 +40,7 @@
 #include "presentation/controller_ui.hpp"
 #include "presentation/compass_module.hpp"
 #include "presentation/compass.hpp"
+#include "items/quick_swap.hpp"
 #include "items/spinner_rod.hpp"
 #include "items/unrestricted.hpp"
 #include "services.hpp"
@@ -83,6 +85,7 @@ UiMenuTabHandle g_menuTab = 0;
 void reset_runtime_state() {
     movement::horse::reset();
     items::spinner_rod::reset();
+    items::quick_swap::reset();
     movement::sprint::reset();
     movement::responsiveness::reset();
     healing::reset();
@@ -174,6 +177,7 @@ constexpr Installer kInstallers[] = {
     {pacing::diagnostics::install, "Transition diagnostics"},
     {pacing::quality::install, "owned pacing"},
     {pacing::portal_warp::install, "human portal warping and fast Midna exit"},
+    {pacing::ordon::install, "veteran Ordon intro streamlining"},
     {pacing::audio_qol::install, "audio friction quality of life"},
     {pacing::tears::install, "Tears of Light"},
     {input::mouse_controls::install, "mouse controls"},
@@ -184,6 +188,7 @@ constexpr Installer kInstallers[] = {
     {hud::damage_feedback::install, "damage feedback"},
     {items::unrestricted::install, "unrestricted items"},
     {items::spinner_rod::install, "overworld Spinner and Dominion Rod roles"},
+    {items::quick_swap::install, "live tunic and loadout quick-swap"},
     {presentation::controller_ui::install, "controller UI"},
     {presentation::compass::install, "compass"},
 };

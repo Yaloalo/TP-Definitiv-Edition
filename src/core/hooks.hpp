@@ -4,6 +4,7 @@
 #include "d/actor/d_a_e_dn.h"
 #include "d/actor/d_a_e_mf.h"
 #include "d/actor/d_a_e_oc.h"
+#include "d/actor/d_a_e_vt.h"
 #include "d/d_meter2_draw.h"
 #include "d/d_meter_map.h"
 #include "d/d_meter_button.h"
@@ -33,4 +34,5 @@ struct Shared3 : mods::Hook<&cLib_addCalcAngleS2> { static void* resolved_target
 struct Shared4 : mods::Hook<&fopAcM_createChild> { static void* resolved_target(); };
 struct LizalfosFightRun : mods::NamedHook<"e_dn_fight_run", void(e_dn_class*)> { static void* resolved_target(); };
 struct DynalfosFightRun : mods::NamedHook<"e_mf_fight_run", void(e_mf_class*)> { static void* resolved_target(); };
+struct DeathSwordDamage : mods::Hook<&daE_VA_c::damage_check> { static void* resolved_target(); };
 }

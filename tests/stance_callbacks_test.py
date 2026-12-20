@@ -81,6 +81,8 @@ namespace remaster {
  namespace combat::item_roles{void notify_deleted(const fopAc_ac_c*){}void tick(){}void reset(){}}
  namespace combat::stance {
  namespace adapters{bool owns(fopAc_ac_c*){return false;}bool parry(fopAc_ac_c*,daAlink_c*){return false;}void tick(){}void reset(){}}
+ namespace secondary{bool owns(fopAc_ac_c*){return false;}bool parry(fopAc_ac_c*,daAlink_c*){return false;}void tick(){}void reset(){}}
+ namespace boss_duels{bool owns(fopAc_ac_c*){return false;}bool parry(fopAc_ac_c*,daAlink_c*){return false;}void tick(){}void reset(){}}
  constexpr int kAttack=4,kDamage=5,kDown=6,kLastOrdinary=8;
  struct Entry{daE_OC_c* actor=nullptr;State state;uint64_t lastParry=0,attackingBash=0;uint32_t bashFrame=0;};std::map<int,Entry> g_states;
  struct Contact{daE_OC_c* actor=nullptr;uint64_t serial=0;float impact=0;bool bash=false,attacking=false;};std::vector<Contact> g_contacts;

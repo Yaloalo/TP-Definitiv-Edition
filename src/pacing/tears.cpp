@@ -1,18 +1,189 @@
 // Ported from Dusklight v2.0.3 src/d/actor/d_a_obj_drop.cpp.
 #include "pacing/tears.hpp"
+
+#include <algorithm>
+#include <cstring>
+
 #include "core/tuning.hpp"
-#include "d/actor/d_a_obj_drop.h"
 #include "d/actor/d_a_alink.h"
 #include "d/actor/d_a_e_ym.h"
+#include "d/actor/d_a_obj_drop.h"
 #include "d/d_com_inf_game.h"
+#include "d/d_meter2.h"
+#include "d/d_meter2_draw.h"
+#include "d/d_pane_class.h"
 #include "d/d_s_play.h"
+#include "d/d_save.h"
 #include "m_Do/m_Do_mtx.h"
 #include "services.hpp"
+
 namespace remaster::pacing::tears {
 namespace {
+
 DEFINE_HOOK(&daObjDrop_c::modeParentWait, ParentWait);
 DEFINE_HOOK(&daObjDrop_c::modeWait, DropWait);
 DEFINE_HOOK(&daE_YM_c::bckSet, InsectAnimation);
+DEFINE_HOOK(&dSv_light_drop_c::onLightDropGetFlag, VesselAcquire);
+DEFINE_HOOK(&daObjDrop_c::create, DropCreate);
+DEFINE_HOOK(&daE_YM_c::create, InsectCreate);
+DEFINE_HOOK(&dMeter2_c::moveLightDrop, MeterMoveLightDrop);
+DEFINE_HOOK(&dMeter2Draw_c::drawLightDrop, MeterDrawLightDrop);
+DEFINE_HOOK(&dMeter2Draw_c::present, MeterPresent);
+
+struct FillerTear {
+    u8 saveTbl;
+    u8 tbox;
+    u8 sw;
+};
+
+// Curated 8 filler Tears per region (Faron=0, Eldin=1, Lanayru=2).
+// Pre-marking these 8 redundant Tears leaves 8 story/route-preserving Tears per Vessel:
+//  - Faron: preserves tutorial tear, Coro's House x2 (sw 104 cutscene), Mist crossing, and Forest Temple gate x2.
+//  - Eldin: preserves Inn fireplace, Barnes shop + storage explosion x3, Kakariko Sanctuary (M_027), and Death Mountain climb/portal.
+//  - Lanayru: caps pre-thaw Tears at 5/8 (requiring Death Mountain Magma Rock M_032), hits 15/16 on Tear #7 (firing F_0005 & M_085/M_086), and makes Twilit Bloat Tear #8 (16/16)!
+constexpr FillerTear kFaronFiller[8] = {
+    {0x02, 6, 101},   // Hallway to Coro #2
+    {0x02, 11, 112},  // Between Lantern Cave & Gate #1
+    {0x02, 5, 105},   // Between Lantern Cave & Gate #2
+    {0x02, 23, 119},  // Mist South Entrance Dig #1
+    {0x02, 8, 118},   // Mist South Entrance Dig #2
+    {0x02, 14, 115},  // Mist Tree Trunk #1
+    {0x02, 13, 114},  // Mist Tree Trunk #2
+    {0x02, 18, 126},  // Mist North Exit Wall #1
+};
+
+constexpr FillerTear kEldinFiller[8] = {
+    {0x03, 0, 0},    // Inn back room
+    {0x03, 1, 1},    // Ant house
+    {0x03, 9, 9},    // Malo Mart
+    {0x03, 10, 10},  // Watchtower
+    {0x03, 6, 6},    // Graveyard
+    {0x03, 3, 3},    // Sanctuary basement #2
+    {0x03, 12, 12},  // Sanctuary basement #3
+    {0x03, 14, 14},  // Death Mountain base
+};
+
+constexpr FillerTear kLanayruFiller[8] = {
+    {0x04, 48, 109},  // Lake Hylia southmost island
+    {0x04, 49, 116},  // Lake Hylia east island
+    {0x04, 50, 120},  // Lake Hylia behind Fyer's cannon
+    {0x04, 54, 118},  // Zora's River Kargarok flight #2
+    {0x04, 58, 122},  // Zora's River Kargarok flight #3
+    {0x04, 57, 121},  // Zora's River Kargarok flight #4
+    {0x04, 60, 124},  // Zora's Domain Midna-jumps
+    {0x04, 46, 110},  // Zora's Domain post-melt water #2
+};
+
+const FillerTear* filler_table_for(u8 area) {
+    switch (area) {
+    case 0: return kFaronFiller;
+    case 1: return kEldinFiller;
+    case 2: return kLanayruFiller;
+    default: return nullptr;
+    }
+}
+
+bool eight_tears_enabled() {
+    return is_active() && tuning::get().eightTearVessels && dComIfGs_getSaveData() != nullptr;
+}
+
+u8 visual_beads_for(u8 internalCount) {
+    if (internalCount <= 8) return 0;
+    return static_cast<u8>(std::min<int>((static_cast<int>(internalCount) - 8) * 2, 16));
+}
+
+void on_stage_tbox(u8 saveTbl, u8 tbox) {
+    if (auto* stag = dComIfGp_getStageStagInfo();
+        stag && saveTbl == dStage_stagInfo_GetSaveTbl(stag)) {
+        dComIfGs_onTbox(tbox);
+    }
+    dComIfGs_getSaveData()->getSave(saveTbl).getBit().onTbox(tbox);
+}
+
+void reconcile_eight_tear_vessel(u8 area) {
+    if (!eight_tears_enabled() || area > 2) return;
+    if (!dComIfGs_isLightDropGetFlag(area) || dComIfGs_isDarkClearLV(area)) return;
+
+    const FillerTear* table = filler_table_for(area);
+    if (!table) return;
+
+    // Cap mid-save pre-marking at 14/16 so Tear #15 (Lanayru F_0005 Bloat trigger) and Tear #16
+    // (regional completion warp) are always earned live even if toggled on mid-region.
+    u8 count = dComIfGs_getLightDropNum(area);
+    for (int i = 0; i < 8 && count < 14; ++i) {
+        const FillerTear& entry = table[i];
+        if (!dComIfGs_isStageTbox(entry.saveTbl, entry.tbox)) {
+            on_stage_tbox(entry.saveTbl, entry.tbox);
+            dComIfGs_onStageSwitch(entry.saveTbl, entry.sw);
+            ++count;
+        }
+    }
+    if (count != dComIfGs_getLightDropNum(area)) {
+        dComIfGs_setLightDropNum(area, count);
+    }
+}
+
+void after_vessel_acquire(ModContext*, void* args, void*, void*) {
+    const u8 area = mods::arg<u8>(args, 1);
+    reconcile_eight_tear_vessel(area);
+}
+
+HookAction before_tear_actor_create(ModContext*, void*, void*, void*) {
+    if (eight_tears_enabled()) {
+        reconcile_eight_tear_vessel(dComIfGp_getStartStageDarkArea());
+    }
+    return HOOK_CONTINUE;
+}
+
+HookAction before_meter_move_light_drop(ModContext*, void*, void*, void*) {
+    if (eight_tears_enabled()) {
+        reconcile_eight_tear_vessel(dComIfGp_getStartStageDarkArea());
+    }
+    return HOOK_CONTINUE;
+}
+
+HookAction before_draw_light_drop(ModContext*, void* args, void*, void*) {
+    if (!eight_tears_enabled()) return HOOK_CONTINUE;
+    const u8 area = dComIfGp_getStartStageDarkArea();
+    if (area > 2 || !dComIfGs_isLightDropGetFlag(area) || dComIfGs_isDarkClearLV(area)) {
+        return HOOK_CONTINUE;
+    }
+    auto& num = mods::arg_ref<u8>(args, 1);
+    num = visual_beads_for(num);
+    return HOOK_CONTINUE;
+}
+
+void after_draw_light_drop(ModContext*, void* args, void*, void*) {
+    if (!eight_tears_enabled()) return;
+    const u8 area = dComIfGp_getStartStageDarkArea();
+    if (area > 2 || !dComIfGs_isLightDropGetFlag(area) || dComIfGs_isDarkClearLV(area)) {
+        return;
+    }
+    auto* draw = mods::arg<dMeter2Draw_c*>(args, 0);
+    const u8 visual = mods::arg<u8>(args, 1);
+    const u8 animMode = mods::arg<u8>(args, 7);
+    if (draw && animMode == 1 && visual >= 2 && draw->field_0x62c[visual - 2] == 0.0f) {
+        draw->field_0x62c[visual - 2] = 18.0f;
+    }
+}
+
+void after_meter_present(ModContext*, void* args, void*, void*) {
+    if (!eight_tears_enabled()) return;
+    const u8 area = dComIfGp_getStartStageDarkArea();
+    if (area > 2 || !dComIfGs_isLightDropGetFlag(area) || dComIfGs_isDarkClearLV(area)) {
+        return;
+    }
+    auto* draw = mods::arg<dMeter2Draw_c*>(args, 0);
+    if (!draw || !draw->mpLightDropParent || !draw->mpSIParent[1]) return;
+
+    const u8 visual = visual_beads_for(dComIfGs_getLightDropNum(area));
+    const f32 si1 = draw->mpSIParent[1]->getAlphaRate();
+    for (int i = 0; i < 16; ++i) {
+        const f32 rate = i < visual ? si1 : si1 * 0.3f;
+        if (draw->mpSIParts[i][1]) draw->mpSIParts[i][1]->setAlphaRate(rate);
+        if (draw->mpSIParts[i][2]) draw->mpSIParts[i][2]->setAlphaRate(rate);
+    }
+}
 static const u16 l_sizuku_app_effect_list[] = {0x8388, 0x8389};
 static BOOL checkGetCargoRide() {
  return daPy_getPlayerActorClass()->checkCargoCarry() &&
@@ -20,6 +191,10 @@ static BOOL checkGetCargoRide() {
  dComIfGs_isLightDropGetFlag(dComIfGp_getStartStageDarkArea());
 }
 int owned_modeParentWait(daObjDrop_c* actor) {
+    if (eight_tears_enabled() && dComIfGs_isTbox(actor->getSave())) {
+        fopAcM_delete(actor);
+        return 1;
+    }
     fopAc_ac_c* pparent = fopAcM_SearchByID(actor->parentActorID);
     if (pparent != NULL) {
         if (fopAcM_GetProfName(pparent) == fpcNm_E_YM_e) {
@@ -93,6 +268,11 @@ HookAction before_modeParentWait(ModContext*, void* args, void* result, void*) {
  return HOOK_SKIP_ORIGINAL;
 }
 int owned_modeWait(daObjDrop_c* actor) {
+    if (eight_tears_enabled() && dComIfGs_isTbox(actor->getSave())) {
+        actor->removeBodyEffect();
+        fopAcM_delete(actor);
+        return 1;
+    }
     daPy_py_c* pplayer = daPy_getPlayerActorClass();
 
     cXyz collect_pos(pplayer->current.pos);
@@ -310,6 +490,13 @@ ModResult install() {
  auto r=mods::hook::add_pre<ParentWait>(before_modeParentWait);
  if(r==MOD_OK) r=mods::hook::add_pre<DropWait>(before_modeWait);
  if(r==MOD_OK) r=mods::hook::add_pre<InsectAnimation>(insect_before);
+ if(r==MOD_OK) r=mods::hook::add_post<VesselAcquire>(after_vessel_acquire);
+ if(r==MOD_OK) r=mods::hook::add_pre<DropCreate>(before_tear_actor_create);
+ if(r==MOD_OK) r=mods::hook::add_pre<InsectCreate>(before_tear_actor_create);
+ if(r==MOD_OK) r=mods::hook::add_pre<MeterMoveLightDrop>(before_meter_move_light_drop);
+ if(r==MOD_OK) r=mods::hook::add_pre<MeterDrawLightDrop>(before_draw_light_drop);
+ if(r==MOD_OK) r=mods::hook::add_post<MeterDrawLightDrop>(after_draw_light_drop);
+ if(r==MOD_OK) r=mods::hook::add_post<MeterPresent>(after_meter_present);
  return r;
 }
 }

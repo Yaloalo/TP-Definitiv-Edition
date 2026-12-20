@@ -3,6 +3,7 @@
 // Adapted to the Definitive Overhaul game mode, shared hooks and tuning.
 #include "boss_hard_mode.hpp"
 
+#include "core/hooks.hpp"
 #include "core/tuning.hpp"
 #include "core/player.hpp"
 #include "services.hpp"
@@ -51,7 +52,6 @@ DEFINE_HOOK_SYMBOL("daE_FM_Execute", int(e_fm_class*), FyrusExecuteHook);
 #endif
 
 DEFINE_HOOK(&daE_VA_c::execute, DeathSwordExecuteHook);
-DEFINE_HOOK(&daE_VA_c::damage_check, DeathSwordDamageCheckHook);
 
 constexpr s16 kDiababaActionWait = 1;
 constexpr s16 kDiababaActionDamage = 3;
@@ -502,11 +502,11 @@ ModResult install_boss_hard_mode_hooks() {
         result = mods::hook::add_post<DeathSwordExecuteHook>(after_boss_execute);
     }
     if (result == MOD_OK) {
-        result = mods::hook::add_pre<DeathSwordDamageCheckHook>(
+        result = mods::hook::add_pre<hooks::DeathSwordDamage>(
             before_death_sword_damage);
     }
     if (result == MOD_OK) {
-        result = mods::hook::add_post<DeathSwordDamageCheckHook>(
+        result = mods::hook::add_post<hooks::DeathSwordDamage>(
             after_death_sword_damage);
     }
     return result;
