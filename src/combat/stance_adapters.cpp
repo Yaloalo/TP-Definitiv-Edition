@@ -9,6 +9,7 @@
 #include "combat/attack_context.hpp"
 #include "combat/item_roles.hpp"
 #include "combat/stance_model.hpp"
+#include "combat/wolf_combat.hpp"
 #include "core/player.hpp"
 #include "core/tuning.hpp"
 #include "d/actor/d_a_alink.h"
@@ -18,6 +19,7 @@
 #include "d/d_com_inf_game.h"
 #include "f_op/f_op_actor_mng.h"
 #include "f_pc/f_pc_name.h"
+#include "progression/medallions.hpp"
 #include "services.hpp"
 
 namespace remaster::combat::stance::adapters {
@@ -77,8 +79,12 @@ Entry& entry_for(fopAc_ac_c* actor) {
 }
 
 bool melee_sword_or_shield(dCcD_GObjInf* collider) {
-    return collider != nullptr &&
-           collider->ChkAtType(AT_TYPE_NORMAL_SWORD | AT_TYPE_MASTER_SWORD | AT_TYPE_SHIELD_ATTACK) != 0;
+    if (!collider) return false;
+    if (auto* link = daAlink_getAlinkActorClass(); link && link->checkWolf()) {
+        return !wolf_combat::is_wolf_latch_active(link) &&
+               wolf_combat::valid_wolf_melee_collider(link, collider);
+    }
+    return collider->ChkAtType(AT_TYPE_NORMAL_SWORD | AT_TYPE_MASTER_SWORD | AT_TYPE_SHIELD_ATTACK) != 0;
 }
 
 // --- Lizalfos (e_dn_class) ---
@@ -156,7 +162,7 @@ HookAction before_dn_damage(ModContext*, void* args, void*, void*) {
         return HOOK_CONTINUE;
     }
     auto* link = daAlink_getAlinkActorClass();
-    if (!link || link->checkWolf()) return HOOK_CONTINUE;
+    if (!link || (link->checkWolf() && wolf_combat::is_wolf_latch_active(link))) return HOOK_CONTINUE;
 
     dCcD_GObjInf* collider = nullptr;
     fopAc_ac_c* owner = nullptr;
@@ -204,6 +210,12 @@ void after_dn_damage(ModContext*, void* args, void*, void*) {
     auto* dn = mods::arg<e_dn_class*>(args, 0);
     if (!active() || !dn || hit.actor != &dn->actor || hit.impact <= 0.0f || dn->actor.health <= 1) {
         return;
+    }
+    if (auto* link = daAlink_getAlinkActorClass(); link && link->checkWolf()) {
+        if (wolf_combat::is_wolf_latch_active(link)) return;
+        if (hit.attacking && wolf_combat::in_lunge_counter_window(link)) {
+            wolf_combat::on_lunge_counter_success();
+        }
     }
     const bool isItem = hit.item != roles::CombatItem::None;
     const roles::ItemSpec spec = roles::spec_for_item(hit.item);
@@ -332,7 +344,7 @@ HookAction before_mf_damage(ModContext*, void* args, void*, void*) {
         return HOOK_CONTINUE;
     }
     auto* link = daAlink_getAlinkActorClass();
-    if (!link || link->checkWolf()) return HOOK_CONTINUE;
+    if (!link || (link->checkWolf() && wolf_combat::is_wolf_latch_active(link))) return HOOK_CONTINUE;
 
     dCcD_GObjInf* collider = nullptr;
     fopAc_ac_c* owner = nullptr;
@@ -380,6 +392,12 @@ void after_mf_damage(ModContext*, void* args, void*, void*) {
     auto* mf = mods::arg<e_mf_class*>(args, 0);
     if (!active() || !mf || hit.actor != &mf->actor || hit.impact <= 0.0f || mf->actor.health <= 1) {
         return;
+    }
+    if (auto* link = daAlink_getAlinkActorClass(); link && link->checkWolf()) {
+        if (wolf_combat::is_wolf_latch_active(link)) return;
+        if (hit.attacking && wolf_combat::in_lunge_counter_window(link)) {
+            wolf_combat::on_lunge_counter_success();
+        }
     }
     const bool isItem = hit.item != roles::CombatItem::None;
     const roles::ItemSpec spec = roles::spec_for_item(hit.item);
@@ -474,7 +492,7 @@ HookAction before_tn_damage(ModContext*, void* args, void*, void*) {
     g_tnContacts.push_back({});
     if (!tn_eligible(tn) || tn->mInvincibilityTimer != 0) return HOOK_CONTINUE;
     auto* link = daAlink_getAlinkActorClass();
-    if (!link || link->checkWolf()) return HOOK_CONTINUE;
+    if (!link || (link->checkWolf() && wolf_combat::is_wolf_latch_active(link))) return HOOK_CONTINUE;
 
     dCcD_GObjInf* collider = nullptr;
     fopAc_ac_c* owner = nullptr;
@@ -524,6 +542,12 @@ void after_tn_damage(ModContext*, void* args, void*, void*) {
     g_tnContacts.pop_back();
     auto* tn = mods::arg<daB_TN_c*>(args, 0);
     if (!active() || !tn || hit.actor != tn || hit.impact <= 0.0f || tn->health <= 1) return;
+    if (auto* link = daAlink_getAlinkActorClass(); link && link->checkWolf()) {
+        if (wolf_combat::is_wolf_latch_active(link)) return;
+        if (hit.attacking && wolf_combat::in_lunge_counter_window(link)) {
+            wolf_combat::on_lunge_counter_success();
+        }
+    }
     // Never interrupt armor-shedding transition or lethal death sequence.
     if (tn->mActionMode1 == daB_TN_c::ACT_CHANGEDEMO ||
         tn->mActionMode1 == daB_TN_c::ACT_ENDING ||
@@ -624,12 +648,14 @@ bool owns(fopAc_ac_c* actor) {
 }
 
 bool parry(fopAc_ac_c* attacker, daAlink_c* link) {
-    if (!tuning::get().combatTechniques || !owns(attacker) || !link || link->checkWolf() ||
+    if (!tuning::get().combatTechniques || !owns(attacker) || !link ||
+        (link->checkWolf() && !wolf_combat::in_lunge_counter_window(link)) ||
         !player::input_allowed()) {
         return false;
     }
     const uint64_t serial = attack_context::attack_serial();
     if (!serial) return false;
+    const float parryImpact = 45.0f * progression::medallions::posture_scale(link->checkWolf());
 
     const int name = fopAcM_GetName(attacker);
     if (name == fpcNm_E_DN_e) {
@@ -649,7 +675,7 @@ bool parry(fopAc_ac_c* attacker, daAlink_c* link) {
         if (bashFirst && dn->action == kLizardBigDamage) return true;
 
         dn->at_info.mHitDirection.y = fopAcM_searchPlayerAngleY(&dn->actor);
-        const bool broken = entry.state.contact(serial, 45.0f, dn_resistance());
+        const bool broken = entry.state.contact(serial, parryImpact, dn_resistance());
         if (broken) dn_break_stance(dn);
         else dn_parry_drawback(dn);
         return true;
@@ -672,7 +698,7 @@ bool parry(fopAc_ac_c* attacker, daAlink_c* link) {
         if (bashFirst && mf->mAction == kLizardBigDamage) return true;
 
         mf->mAtInfo.mHitDirection.y = fopAcM_searchPlayerAngleY(&mf->actor);
-        const bool broken = entry.state.contact(serial, 45.0f, mf_resistance());
+        const bool broken = entry.state.contact(serial, parryImpact, mf_resistance());
         if (broken) mf_break_stance(mf);
         else mf_parry_drawback(mf);
         return true;
@@ -692,7 +718,7 @@ bool parry(fopAc_ac_c* attacker, daAlink_c* link) {
         entry.lastParry = serial;
         if (bashFirst && tn->mActionMode1 == daB_TN_c::ACT_YOROKE) return true;
 
-        const bool broken = entry.state.contact(serial, 45.0f, tn_resistance(tn));
+        const bool broken = entry.state.contact(serial, parryImpact, tn_resistance(tn));
         if (broken) {
             tn_break_stance(tn);
         } else if (tn->mActionMode1 < daB_TN_c::ACT_CHANGEDEMO) {

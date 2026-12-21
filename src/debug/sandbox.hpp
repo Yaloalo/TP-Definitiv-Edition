@@ -9,5 +9,7 @@
 namespace remaster::debug::sandbox {
 
 ModResult build_controls(UiElementHandle pane);
+void apply_full_loadout();
+bool warp_to_stage(const char* stage, int16_t point, int8_t room, int8_t layer = -1);
 
 }  // namespace remaster::debug::sandbox

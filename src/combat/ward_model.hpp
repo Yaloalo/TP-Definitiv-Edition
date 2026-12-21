@@ -9,7 +9,9 @@ inline float damage_scale(const progression::Model& m) {
     return m.equipmentUpgrades&progression::treasures::kMirrorWard?0.4f:0.5f;
 }
 inline int64_t recovery_time(const progression::Model& m,int64_t ms) {
-    return m.equipmentUpgrades&progression::treasures::kSunward?std::max<int64_t>(100,ms*3/4):ms;
+    const bool fast = (m.equipmentUpgrades & progression::treasures::kSunward) != 0 ||
+                      (m.equippedMedallions & (1u << 2)) != 0;
+    return fast ? std::max<int64_t>(100, ms * 3 / 4) : ms;
 }
 inline bool initialize(progression::Model& m) {
     if(m.wardReady)return false;

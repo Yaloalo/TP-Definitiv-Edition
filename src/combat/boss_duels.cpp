@@ -10,6 +10,7 @@
 #include "combat/attack_context.hpp"
 #include "combat/item_roles.hpp"
 #include "combat/stance_model.hpp"
+#include "combat/wolf_combat.hpp"
 #include "core/hooks.hpp"
 #include "core/player.hpp"
 #include "core/tuning.hpp"
@@ -23,6 +24,7 @@
 #include "f_op/f_op_actor_mng.h"
 #include "f_pc/f_pc_name.h"
 #include "m_Do/m_Do_ext.h"
+#include "progression/medallions.hpp"
 #include "services.hpp"
 
 namespace remaster::combat::stance::boss_duels {
@@ -74,8 +76,12 @@ Entry& entry_for(fopAc_ac_c* actor) {
 }
 
 bool melee_sword_or_shield(dCcD_GObjInf* collider) {
-    return collider != nullptr &&
-           collider->ChkAtType(AT_TYPE_NORMAL_SWORD | AT_TYPE_MASTER_SWORD | AT_TYPE_SHIELD_ATTACK) != 0;
+    if (!collider) return false;
+    if (auto* link = daAlink_getAlinkActorClass(); link && link->checkWolf()) {
+        return !wolf_combat::is_wolf_latch_active(link) &&
+               wolf_combat::valid_wolf_melee_collider(link, collider);
+    }
+    return collider->ChkAtType(AT_TYPE_NORMAL_SWORD | AT_TYPE_MASTER_SWORD | AT_TYPE_SHIELD_ATTACK) != 0;
 }
 
 // ============================================================================
@@ -140,8 +146,15 @@ void gnd_apply_stagger(b_gnd_class* gnd, bool fullBreak) {
     gnd->mActionMode = kGndJump;
     gnd->mMoveMode = 5;  // Native post-clash grounded vulnerable state (auto-guard disabled!)
     gnd->field_0xc44[0] = fullBreak ? 90 : 32;
-    gnd->field_0xc7c = fullBreak ? 1 : 0;  // 1 unlocks full 4-hit combo knockdown in damage_check
-    gnd->field_0x1e0a = fullBreak ? 0 : 2;
+    if (fullBreak) {
+        if (gnd->field_0xc7c == 0) {
+            gnd->field_0x1e0a = 0;
+        }
+        gnd->field_0xc7c = 1;  // 1 unlocks full 4-hit combo knockdown in damage_check
+    } else {
+        gnd->field_0xc7c = 0;
+        gnd->field_0x1e0a = 2;
+    }
     gnd->mDamageInvulnerabilityTimer = 0;
     gnd->field_0xc77 = 0;
     gnd->field_0xc78 = 0;
@@ -163,9 +176,9 @@ HookAction before_gnd_damage(ModContext*, void* args, void*, void*) {
             gnd->offHeadLockFlg();
         }
     }
-    if (!gnd_eligible(gnd)) return HOOK_CONTINUE;
+    if (!gnd_eligible(gnd) || gnd->field_0xc7c != 0) return HOOK_CONTINUE;
     auto* link = daAlink_getAlinkActorClass();
-    if (!link || link->checkWolf()) return HOOK_CONTINUE;
+    if (!link || (link->checkWolf() && wolf_combat::is_wolf_latch_active(link))) return HOOK_CONTINUE;
 
     dCcD_GObjInf* collider = nullptr;
     fopAc_ac_c* owner = nullptr;
@@ -215,7 +228,11 @@ void after_gnd_damage(ModContext*, void* args, void*, void*) {
     const Contact hit = g_gndContacts.back();
     g_gndContacts.pop_back();
     auto* gnd = mods::arg<b_gnd_class*>(args, 0);
-    if (!gnd_eligible(gnd) || hit.actor != gnd || hit.impact <= 0.0f) return;
+    if (!gnd_eligible(gnd) || gnd->field_0xc7c != 0 || hit.actor != gnd || hit.impact <= 0.0f) return;
+    if (auto* link = daAlink_getAlinkActorClass(); link && link->checkWolf()) {
+        if (wolf_combat::is_wolf_latch_active(link)) return;
+        if (hit.attacking && wolf_combat::in_lunge_counter_window(link)) wolf_combat::on_lunge_counter_success();
+    }
 
     const bool isItem = hit.item != roles::CombatItem::None;
     const roles::ItemSpec spec = roles::spec_for_item(hit.item);
@@ -296,6 +313,11 @@ void zant_break_stance(daB_ZANT_c* zant) {
     zant->setBck(daB_ZANT_c::BCK_ZAN_SW_FATIGUE, J3DFrameCtrl::EMode_LOOP, 5.0f, 1.0f);
     zant->mSound.startCreatureVoice(Z2SE_EN_ZAN_CTL_V_ZEIZEI, -1);
     zant->setActionMode(daB_ZANT_c::ACT_LAST_TIRED, 0);
+    zant->field_0x702 = 0;
+    zant->setTgType(0xD8FBFDFF);
+    zant->setTgShield(FALSE);
+    zant->setTgHitBit(TRUE);
+    zant->field_0x6f0 = 60;
 }
 
 HookAction before_zant_damage(ModContext*, void* args, void*, void*) {
@@ -313,7 +335,7 @@ HookAction before_zant_damage(ModContext*, void* args, void*, void*) {
         return HOOK_CONTINUE;
     }
     auto* link = daAlink_getAlinkActorClass();
-    if (!link || link->checkWolf()) return HOOK_CONTINUE;
+    if (!link || (link->checkWolf() && wolf_combat::is_wolf_latch_active(link))) return HOOK_CONTINUE;
 
     dCcD_GObjInf* collider = nullptr;
     fopAc_ac_c* owner = nullptr;
@@ -363,6 +385,10 @@ void after_zant_damage(ModContext*, void* args, void*, void*) {
     g_zantContacts.pop_back();
     auto* zant = mods::arg<daB_ZANT_c*>(args, 0);
     if (!zant_eligible(zant) || hit.actor != zant || hit.impact <= 0.0f) return;
+    if (auto* link = daAlink_getAlinkActorClass(); link && link->checkWolf()) {
+        if (wolf_combat::is_wolf_latch_active(link)) return;
+        if (hit.attacking && wolf_combat::in_lunge_counter_window(link)) wolf_combat::on_lunge_counter_success();
+    }
 
     const bool isItem = hit.item != roles::CombatItem::None;
     const roles::ItemSpec spec = roles::spec_for_item(hit.item);
@@ -449,7 +475,7 @@ HookAction before_rdb_damage(ModContext*, void* args, void*, void*) {
     g_rdbContacts.push_back({});
     if (!rdb_eligible(rdb)) return HOOK_CONTINUE;
     auto* link = daAlink_getAlinkActorClass();
-    if (!link || link->checkWolf()) return HOOK_CONTINUE;
+    if (!link || (link->checkWolf() && wolf_combat::is_wolf_latch_active(link))) return HOOK_CONTINUE;
 
     dCcD_GObjInf* collider = nullptr;
     fopAc_ac_c* owner = nullptr;
@@ -501,6 +527,10 @@ void after_rdb_damage(ModContext*, void* args, void*, void*) {
     g_rdbContacts.pop_back();
     auto* rdb = mods::arg<e_rdb_class*>(args, 0);
     if (!rdb_eligible(rdb) || hit.actor != &rdb->enemy || hit.impact <= 0.0f) return;
+    if (auto* link = daAlink_getAlinkActorClass(); link && link->checkWolf()) {
+        if (wolf_combat::is_wolf_latch_active(link)) return;
+        if (hit.attacking && wolf_combat::in_lunge_counter_window(link)) wolf_combat::on_lunge_counter_success();
+    }
 
     const bool isItem = hit.item != roles::CombatItem::None;
     const roles::ItemSpec spec = roles::spec_for_item(hit.item);
@@ -552,8 +582,8 @@ HookAction deleted_rdb(ModContext*, void* args, void*, void*) {
 bool va_eligible(daE_VA_c* va) {
     if (!active() || !player::input_allowed() || !va || va->health <= 0) return false;
     if (va->mAlphaType != 2 || va->mRopesEnabled != 0 || va->field_0x1381 != 0) return false;
-    return va->mAction == daE_VA_c::ACTION_OPACI_FLY_e ||
-           va->mAction == daE_VA_c::ACTION_OPACI_CHASE_e ||
+    // Exclude high-altitude ACTION_OPACI_FLY_e so Boss Hard Mode's 3-arrow shoot-down phase runs natively!
+    return va->mAction == daE_VA_c::ACTION_OPACI_CHASE_e ||
            va->mAction == daE_VA_c::ACTION_OPACI_ATTACK_e ||
            va->mAction == daE_VA_c::ACTION_OPACI_DAMAGE_e ||
            va->mAction == daE_VA_c::ACTION_OPACI_FLIP_e;
@@ -572,6 +602,11 @@ void va_break_stance(daE_VA_c* va) {
         va->mAttackSphs[i].OffAtSetBit();
     }
     dComIfGp_getVibration().StopQuake(31);
+    va->gravity = -5.0f;
+    va->maxFallSpeed = -50.0f;
+    if (va->speed.y > 0.0f) {
+        va->speed.y = 0.0f;
+    }
     va->setActionMode(daE_VA_c::ACTION_OPACI_DOWN_e, 0);
     va->field_0x1381 = 1;  // Set AFTER setActionMode (which zeroes field_0x1381), matching native line 808
 }
@@ -581,7 +616,7 @@ HookAction before_va_damage(ModContext*, void* args, void*, void*) {
     g_vaContacts.push_back({});
     if (!va_eligible(va)) return HOOK_CONTINUE;
     auto* link = daAlink_getAlinkActorClass();
-    if (!link || link->checkWolf()) return HOOK_CONTINUE;
+    if (!link || (link->checkWolf() && wolf_combat::is_wolf_latch_active(link))) return HOOK_CONTINUE;
 
     dCcD_GObjInf* collider = nullptr;
     fopAc_ac_c* owner = nullptr;
@@ -637,6 +672,10 @@ void after_va_damage(ModContext*, void* args, void*, void*) {
     g_vaContacts.pop_back();
     auto* va = mods::arg<daE_VA_c*>(args, 0);
     if (!va_eligible(va) || hit.actor != va || hit.impact <= 0.0f) return;
+    if (auto* link = daAlink_getAlinkActorClass(); link && link->checkWolf()) {
+        if (wolf_combat::is_wolf_latch_active(link)) return;
+        if (hit.attacking && wolf_combat::in_lunge_counter_window(link)) wolf_combat::on_lunge_counter_success();
+    }
 
     const bool isItem = hit.item != roles::CombatItem::None;
     const roles::ItemSpec spec = roles::spec_for_item(hit.item);
@@ -695,12 +734,14 @@ bool owns(fopAc_ac_c* actor) {
 }
 
 bool parry(fopAc_ac_c* attacker, daAlink_c* link) {
-    if (!tuning::get().combatTechniques || !owns(attacker) || !link || link->checkWolf() ||
+    if (!tuning::get().combatTechniques || !owns(attacker) || !link ||
+        (link->checkWolf() && !wolf_combat::in_lunge_counter_window(link)) ||
         !player::input_allowed()) {
         return false;
     }
     const uint64_t serial = attack_context::attack_serial();
     if (!serial) return false;
+    const float pScale = progression::medallions::posture_scale(link->checkWolf());
 
     switch (fopAcM_GetName(attacker)) {
     case fpcNm_B_GND_e: {
@@ -709,7 +750,7 @@ bool parry(fopAc_ac_c* attacker, daAlink_c* link) {
         Entry& entry = entry_for(gnd);
         if (entry.lastParry == serial) return false;
         entry.lastParry = serial;
-        const bool broken = entry.state.contact(serial, 50.0f, gnd_resistance());
+        const bool broken = entry.state.contact(serial, 50.0f * pScale, gnd_resistance());
         gnd_apply_stagger(gnd, broken);
         return true;
     }
@@ -719,7 +760,7 @@ bool parry(fopAc_ac_c* attacker, daAlink_c* link) {
         Entry& entry = entry_for(zant);
         if (entry.lastParry == serial) return false;
         entry.lastParry = serial;
-        const bool broken = entry.state.contact(serial, 50.0f, zant_resistance());
+        const bool broken = entry.state.contact(serial, 50.0f * pScale, zant_resistance());
         if (broken) {
             zant_break_stance(zant);
         } else if (zant_spinning(zant)) {
@@ -729,12 +770,16 @@ bool parry(fopAc_ac_c* attacker, daAlink_c* link) {
         } else {
             zant->mSwordCc[0].OffAtSetBit();
             zant->mSwordCc[1].OffAtSetBit();
-            zant->setActionMode(daB_ZANT_c::ACT_LAST_DAMAGE, 20);
+            zant->setBck(daB_ZANT_c::BCK_ZAN_FAINT, J3DFrameCtrl::EMode_LOOP, 3.0f, 1.0f);
+            zant->speed.y = 0.0f;
+            zant->speedF = 0.0f;
+            zant->setActionMode(daB_ZANT_c::ACT_LAST_DAMAGE, 21);
             zant->mModeTimer = 35;
             zant->field_0x702 = 0;
             zant->setTgShield(FALSE);
             zant->setTgType(0xD8FBFDFF);
             zant->setTgHitBit(TRUE);
+            zant->field_0x6f0 = std::max(zant->field_0x6f0, 40);
             zant->setHeadLockPos(&zant->eyePos);
             zant->onHeadLockFlg();
         }
@@ -750,7 +795,7 @@ bool parry(fopAc_ac_c* attacker, daAlink_c* link) {
                                rdb->mAction == kRdbDamage;
         if (!rdb_attacking(rdb) && !bashFirst) return false;
         entry.lastParry = serial;
-        const bool broken = entry.state.contact(serial, 50.0f, rdb_resistance());
+        const bool broken = entry.state.contact(serial, 50.0f * pScale, rdb_resistance());
         if (broken) {
             rdb_break_stance(rdb);
         } else {
@@ -774,12 +819,16 @@ bool parry(fopAc_ac_c* attacker, daAlink_c* link) {
                                va->mAction == daE_VA_c::ACTION_OPACI_DAMAGE_e;
         if (!va_attacking(va) && !bashFirst) return false;
         entry.lastParry = serial;
-        const bool broken = entry.state.contact(serial, 55.0f, va_resistance());
+        const bool broken = entry.state.contact(serial, 55.0f * pScale, va_resistance());
         if (broken) {
             va_break_stance(va);
         } else {
             for (int i = 0; i < 4; ++i) {
                 va->mAttackSphs[i].OffAtSetBit();
+            }
+            if (va->mAction == daE_VA_c::ACTION_OPACI_ATTACK_e && va->mMode == 1 &&
+                va->mpMorf && va->mpMorf->getFrame() <= 33.0f) {
+                va->mpMorf->setFrame(34.0f);
             }
             va->mOffTgTimer = 35;
             va->field_0x1386 = 1;

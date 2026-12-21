@@ -1,10 +1,13 @@
 #include "combat/stance.hpp"
+#include "combat/attack_context.hpp"
 #include "combat/boss_duels.hpp"
 #include "combat/item_roles.hpp"
 #include "combat/secondary_stance.hpp"
 #include "combat/stance_adapters.hpp"
 #include "combat/stance_model.hpp"
 #include "combat/techniques.hpp"
+#include "combat/wolf_combat.hpp"
+#include "progression/medallions.hpp"
 #include "ai/director.hpp"
 #include "core/hooks.hpp"
 #include "core/player.hpp"
@@ -51,29 +54,7 @@ State& state_for(daE_OC_c* actor) {
     return entry.state;
 }
 float impact_for(daAlink_c* link) {
-    using techniques::Attack;
-    switch (techniques::current_attack(link)) {
-    case Attack::Heavy: return 35;
-    case Attack::GuardCounter: return 40;
-    default: break;
-    }
-    switch (link->getCutType()) {
-    case daPy_py_c::CUT_TYPE_DOWN: return 0; // native execution owns the outcome
-    case daPy_py_c::CUT_TYPE_GUARD_ATTACK: return 10; // ordinary bash, not a timed parry
-    case daPy_py_c::CUT_TYPE_HEAD_JUMP: return 40;
-    case daPy_py_c::CUT_TYPE_TWIRL: return 28;
-    case daPy_py_c::CUT_TYPE_MORTAL_DRAW_A:
-    case daPy_py_c::CUT_TYPE_MORTAL_DRAW_B: return 35;
-    case daPy_py_c::CUT_TYPE_LARGE_JUMP_INIT: return 15;
-    case daPy_py_c::CUT_TYPE_LARGE_JUMP:
-    case daPy_py_c::CUT_TYPE_LARGE_JUMP_FINISH: return 40;
-    case daPy_py_c::CUT_TYPE_JUMP: return 25;
-    case daPy_py_c::CUT_TYPE_LARGE_TURN_LEFT:
-    case daPy_py_c::CUT_TYPE_LARGE_TURN_RIGHT: return 25;
-    case daPy_py_c::CUT_TYPE_TURN_LEFT:
-    case daPy_py_c::CUT_TYPE_TURN_RIGHT: return 18;
-    default: return 10;
-    }
+    return attack_context::melee_impact_for(link);
 }
 float resistance_for(const daE_OC_c* actor) {
     // Native ordinary Bokoblins have 40 HP; sturdy variants have 220. A heavy
@@ -93,7 +74,7 @@ HookAction before_damage(ModContext*, void* args, void*, void*) {
     g_contacts.push_back({});
     if (!eligible(actor) || actor->field_0x6cc != 0) return HOOK_CONTINUE;
     auto* link = daAlink_getAlinkActorClass();
-    if (!link || link->checkWolf()) return HOOK_CONTINUE;
+    if (!link || (link->checkWolf() && wolf_combat::is_wolf_latch_active(link))) return HOOK_CONTINUE;
     dCcD_GObjInf* collider = nullptr;
     fopAc_ac_c* owner = nullptr;
     // Mirror native selection: the second hit sphere takes priority. Account
@@ -102,19 +83,26 @@ HookAction before_damage(ModContext*, void* args, void*, void*) {
         collider = static_cast<dCcD_GObjInf*>(actor->mSphs_cc[i].GetTgHitObj());
         owner = actor->mSphs_cc[i].GetTgHitAc();
     }
-    if (owner != link || !collider ||
-        !collider->ChkAtType(AT_TYPE_NORMAL_SWORD | AT_TYPE_MASTER_SWORD | AT_TYPE_SHIELD_ATTACK))
+    const bool validHit = link->checkWolf()
+        ? wolf_combat::valid_wolf_melee_collider(link, collider)
+        : (collider && collider->ChkAtType(AT_TYPE_NORMAL_SWORD | AT_TYPE_MASTER_SWORD | AT_TYPE_SHIELD_ATTACK));
+    if (owner != link || !validHit)
         return HOOK_CONTINUE;
     g_contacts.back() = {actor, techniques::attack_serial(), impact_for(link),
-        collider->ChkAtType(AT_TYPE_SHIELD_ATTACK) != 0, actor->mActionMode == kAttack};
+        !link->checkWolf() && collider->ChkAtType(AT_TYPE_SHIELD_ATTACK) != 0, actor->mActionMode == kAttack};
     return HOOK_CONTINUE;
 }
 void after_damage(ModContext*, void* args, void*, void*) {
     if (g_contacts.empty()) return;
     const auto hit = g_contacts.back(); g_contacts.pop_back();
     auto* actor = mods::arg<daE_OC_c*>(args, 0);
+    auto* link = daAlink_getAlinkActorClass();
+    if (link && link->checkWolf() && wolf_combat::is_wolf_latch_active(link)) return;
     if (!active() || hit.actor != actor || hit.impact <= 0 || actor->health <= 1 ||
         actor->field_0x6cc <= 0 || (actor->mActionMode != kDamage && actor->mActionMode != kDown)) return;
+    if (link && link->checkWolf() && hit.attacking && wolf_combat::in_lunge_counter_window(link)) {
+        wolf_combat::on_lunge_counter_success();
+    }
     const bool broken = state_for(actor).contact(hit.serial, hit.impact, resistance_for(actor));
     auto& entry = g_states[fopAcM_GetID(actor)];
     entry.attackingBash = 0;
@@ -160,7 +148,8 @@ bool parry(fopAc_ac_c* attacker, daAlink_c* link) {
         boss_duels::parry(attacker, link)) {
         return true;
     }
-    if (!tuning::get().combatTechniques || !owns_bokoblin(attacker) || !link || link->checkWolf()) return false;
+    if (!tuning::get().combatTechniques || !owns_bokoblin(attacker) || !link ||
+        (link->checkWolf() && !wolf_combat::in_lunge_counter_window(link))) return false;
     auto* actor = static_cast<daE_OC_c*>(attacker);
     if (!player::input_allowed() || !actor->mpMorf || actor->health <= 1 || actor->checkCutDownHitFlg()) return false;
     state_for(actor); // Validate actor generation before reading its contact history.
@@ -174,7 +163,8 @@ bool parry(fopAc_ac_c* attacker, daAlink_c* link) {
     // A same-frame bash may already have broken stance. Accept the incoming
     // parry without cancelling the native knockdown or starting another break.
     if (bashFirst && actor->mActionMode == kDown) return true;
-    const bool broken = state_for(actor).contact(techniques::attack_serial(), 40, resistance_for(actor));
+    const float parryImpact = 40.0f * progression::medallions::posture_scale(link->checkWolf());
+    const bool broken = state_for(actor).contact(techniques::attack_serial(), parryImpact, resistance_for(actor));
     actor->mAtInfo.mHitDirection.y = fopAcM_searchPlayerAngleY(actor);
     if (broken) break_stance(actor);
     else {

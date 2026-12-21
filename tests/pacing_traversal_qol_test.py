@@ -67,6 +67,7 @@ s8 dMeter2Info_getWarpRoomNo() { return 4; }
 u8 dMeter2Info_getWarpPlayerNo() { return 11; }
 cXyz dMeter2Info_getWarpPos() { return {}; }
 const char* dMeter2Info_getWarpStageName() { return "F_SP121"; }
+int dComIfGp_TargetWarpPt_get() { return g_targetWarpPt; }
 void dComIfGp_TargetWarpPt_set(u8 pt) { g_targetWarpPt = pt; }
 bool dComIfGp_event_compulsory(void*, int, u32) { return g_compulsoryOk; }
 void dComIfGs_setTurnRestart(const cXyz&, s16, s8, u32) {}
@@ -123,6 +124,7 @@ struct daPy_py_c : fopAc_ac_c {
 struct daAlink_c : daPy_py_c {
     static constexpr int MODE_PLAYER_FLY = 0x100;
     static constexpr int FLG0_WATER_IN_MOVE = 0x200;
+    static constexpr int FLG0_HEAVY_STATE = 0x1000;
     static constexpr int FLG0_UNK_4000 = 0x4000;
     static constexpr int FLG3_WARP_OBJ_DEMO = 0x10;
     static constexpr int PROC_WAIT = 0, PROC_WARP = 99;
@@ -130,22 +132,26 @@ struct daAlink_c : daPy_py_c {
     struct { bool special = false; void setSpecialDemoType() { special = true; } } mDemo;
     struct { s16 field_0x300e = 2; } mProcVar3;
     struct { s16 y = 0x1234; } shape_angle;
-    struct Keep { fopAc_ac_c* ac = nullptr; fopAc_ac_c* getActor() { return ac; } } mItemAcKeep;
+    struct Keep { fopAc_ac_c* ac = nullptr; fopAc_ac_c* getActor() { return ac; } } mItemAcKeep, mRideAcKeep;
     struct Frame { float rate = 1.0f; float getRate() const { return rate; } void setRate(float r) { rate = r; } } mUnderFrameCtrl[1];
     struct Cps { int atp = 0; void SetAtAtp(int v) { atp = v; } } mAtCps[1];
     fopAc_ac_c* rideActor = nullptr;
     bool wolf = false, fly = false, water = false, slide = false, oldForest = false;
     bool cargo = false, ride = false, magne = false, field = true, castle = false;
-    bool eventRun = false, demoMode = false, mode4 = true, warpObjDemo = false;
+    bool eventRun = false, demoMode = false, mode4 = true, warpObjDemo = false, midnaRide = true;
     bool coWarpCalled = false, lv4Boss = false, topUse = false;
-    bool heavyBoots = false, dkCaught = false, ironBallWait = false, horseRide = false;
+    bool heavyBoots = false, dkCaught = false, ironBallWait = false, ironBallAnm = false;
+    bool magicHeavy = false, heavyState = false, horseRide = false;
     int mProcID = PROC_WAIT;
     int mEquipItem = 0x103;
-    float mStickValue = 0.5f, mHeavySpeedMultiplier = 1.0f;
+    float mStickValue = 0.5f, mHeavySpeedMultiplier = 1.0f, mSinkShapeOffset = 0.0f;
     const char* stage = "F_SP121";
     bool checkWolf() const { return wolf; }
+    bool checkMidnaRide() const { return midnaRide; }
     bool checkModeFlg(int m) const { return (m == MODE_PLAYER_FLY && fly) || (m == 4 && mode4); }
-    bool checkNoResetFlg0(int f) const { return f == FLG0_WATER_IN_MOVE && water; }
+    bool checkNoResetFlg0(int f) const {
+        return (f == FLG0_WATER_IN_MOVE && water) || (f == FLG0_HEAVY_STATE && heavyState);
+    }
     bool checkNoResetFlg3(int f) const { return f == FLG3_WARP_OBJ_DEMO && warpObjDemo; }
     void onNoResetFlg0(int) {}
     void procCoWarpInit(int, int) { coWarpCalled = true; mProcID = PROC_WARP; }
@@ -164,6 +170,8 @@ struct daAlink_c : daPy_py_c {
     bool checkEquipHeavyBoots() const { return heavyBoots; }
     bool checkDkCaught2Anime() const { return dkCaught; }
     bool checkIronBallWaitAnime() const { return ironBallWait; }
+    bool checkIronBallAnime() const { return ironBallAnm; }
+    bool checkMagicArmorHeavy() const { return magicHeavy; }
     bool checkHorseRide() const { return horseRide; }
     fopAc_ac_c* getRideActor() { return rideActor; }
 } g_link;
@@ -251,6 +259,7 @@ std::vector<bool> g_offRailSpouts;
             "before_spinner_set_anm",
             "after_spinner_set_anm",
             "after_copy_rod_swing_init",
+            "after_init_lock_at",
         ]
     )
     + r"""
@@ -267,7 +276,7 @@ namespace movement::quality {
 """
     + "".join(
         function(quality_src, name)
-        for name in ["boots_equip_after", "boots_move_anime_after", "stick_data_after"]
+        for name in ["has_non_boot_heavy_penalty", "boots_equip_after", "boots_move_anime_after", "stick_data_after"]
     )
     + r"""
 }
@@ -301,6 +310,13 @@ int main() {
     g_m077 = true;
     g_midna.portalRide = true;
     assert(pacing::portal_warp::before_check_warp_start(nullptr, linkArgs, nullptr, nullptr) == HOOK_CONTINUE);
+    // Sky Cannon / Bridge object warp skip (!midnaRide or TargetWarpPt != 0xFF) stays native!
+    g_midna.portalRide = false;
+    g_link.midnaRide = false;
+    g_targetWarpPt = 8;
+    assert(pacing::portal_warp::before_check_warp_start(nullptr, linkArgs, nullptr, nullptr) == HOOK_CONTINUE);
+    assert(pacing::portal_warp::before_skip_portal_obj_warp(nullptr, linkArgs, nullptr, nullptr) == HOOK_CONTINUE);
+    g_link.midnaRide = true;
 
     // 2. Faster Midna interactive talk appear (2.5x) and exit (3.5x), untouched in scripted demos.
     daMidna_c* midnaPtr = &g_midna;
@@ -327,7 +343,7 @@ int main() {
 
     // 4. Overworld Spinner cruise (240 ticks, 38 speed off-rail, vanilla 26 speed on rails, stamina boost) & Dominion Rod Atp!
     daSpinner_c spinner; spinner.name = fpcNm_SPINNER_e;
-    g_link.mItemAcKeep.ac = &spinner;
+    g_link.mRideAcKeep.ac = &spinner;
     s16 moveTicks = 30;
     f32 speed = 26.0f;
     items::spinner_rod::after_spinner_move_time(nullptr, linkArgs, &moveTicks, nullptr);
@@ -354,6 +370,9 @@ int main() {
     g_link.topUse = true;
     items::spinner_rod::after_copy_rod_swing_init(nullptr, linkArgs, &rodInitOk, nullptr);
     assert(g_link.mAtCps[0].atp == 2);
+    // Aiming raycast initLockAt resets Atp back to 0 so 1500-unit raycasts never deal melee hits!
+    items::spinner_rod::after_init_lock_at(nullptr, linkArgs, nullptr, nullptr);
+    assert(g_link.mAtCps[0].atp == 0);
 
     // 5. Fast Iron Boots (1.75x equip, normal walk/run blend, 1.0f stick multiplier) & Faster Epona Mount!
     g_link.heavyBoots = true;
@@ -372,6 +391,16 @@ int main() {
     g_link.mHeavySpeedMultiplier = 0.4f;
     movement::quality::stick_data_after(nullptr, linkArgs, nullptr, nullptr);
     assert(g_link.mHeavySpeedMultiplier == 1.0f && g_link.mStickValue > 0.99f);
+
+    // Depleted Magic Armor / deep sink still preserves heavy movement penalty even with Iron Boots on!
+    g_link.magicHeavy = true;
+    g_link.mStickValue = 0.4f;
+    g_link.mHeavySpeedMultiplier = 0.4f;
+    heavyWalk = 1;
+    movement::quality::boots_move_anime_after(nullptr, bootsMoveArgs, &heavyWalk, nullptr);
+    movement::quality::stick_data_after(nullptr, linkArgs, nullptr, nullptr);
+    assert(heavyWalk == 1 && g_link.mHeavySpeedMultiplier == 0.4f);
+    g_link.magicHeavy = false;
 
     daHorse_c horse;
     g_link.horseRide = true;

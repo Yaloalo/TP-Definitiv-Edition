@@ -143,7 +143,7 @@ void equip_full_loadout(ModContext*, void*) {
 
     // 4. Sacred Flask (bottleSlot is a raw inventory index in SLOT_11..SLOT_14, or 255 for auto-claim),
     //    Arcane Ward, and +3 Unassigned Growth Blessings.
-    if (progression::ready()) {
+    if (progression::ensure_session()) {
         progression::growth::ensure();
         auto& m = progression::model();
         if (m.bottleSlot < SLOT_11 || m.bottleSlot > SLOT_14) {
@@ -181,14 +181,14 @@ void refill_all_resources(ModContext*, void*) {
 }
 
 void grant_two_blessings(ModContext*, void*) {
-    if (!sandbox_ready() || !progression::ready()) return;
+    if (!sandbox_ready() || !progression::ensure_session()) return;
     progression::growth::ensure();
     progression::model().add_growth(10);
     progression::persist();
 }
 
 void grant_economy_and_relics(ModContext*, void*) {
-    if (!sandbox_ready() || !progression::ready()) return;
+    if (!sandbox_ready() || !progression::ensure_session()) return;
     auto& m = progression::model();
     m.relics[0] = std::max<uint32_t>(m.relics[0], 12);  // Craft relics
     m.relics[1] = std::max<uint32_t>(m.relics[1], 12);  // Ancient runes
@@ -235,32 +235,46 @@ constexpr ArenaPreset kArenas[] = {
         8,
     },
     {
-        "Warp: Dynalfos & Pack Arena (Cave of Ordeals Fl. 34)",
-        "Tests Dynalfos shield-guard breaking (Ball & Chain / Clawshot), timed parries, and multi-enemy AI coordination.",
-        "D_SB01",
+        "Warp: Stalfos Crypt Arena (Arbiter's Grounds)",
+        "Tests Stalfos posture crumble + shield parries and Bomb / Ball & Chain skeleton finisher roles.",
+        "D_MN10",
         0,
-        33,
+        7,
     },
     {
-        "Warp: Stalfos & ReDead Arena (Cave of Ordeals Fl. 32)",
-        "Tests Stalfos posture crumble + shield parries and ReDead Knight scream/broadsword hyper-armor stagger & parries.",
+        "Warp: ReDead Knight Arena (Cave of Ordeals)",
+        "Tests ReDead Knight paralysis scream & broadsword hyper-armor stagger, timed parries, and multi-enemy AI reservations.",
         "D_SB01",
         0,
-        31,
+        32,
     },
     {
-        "Warp: Chilfos & Dual Aeralfos Arena (Cave of Ordeals Fl. 44)",
-        "Tests Chilfos ice-spear shatter/parries and Aeralfos aerial swoop parries, grounded faint breaks, and AI coordination.",
+        "Warp: Chilfos Ice-Spear Arena (Cave of Ordeals)",
+        "Tests Chilfos ice-spear shatter, timed parries, and 1500-range AI attack reservations.",
         "D_SB01",
         0,
-        43,
+        45,
     },
     {
-        "Warp: Multi-Darknut Stress Test (Cave of Ordeals Fl. 49)",
-        "Tests Shared Enemy AI Director simultaneous attacker caps across multiple Darknuts.",
-        "D_SB01",
+        "Warp: Dynalfos & Lizalfos Pack Arena (City in the Sky)",
+        "Tests Dynalfos shield-guard breaking (Ball & Chain / Clawshot), timed parries, and mixed-pack AI coordination.",
+        "D_MN07",
         0,
-        48,
+        8,
+    },
+    {
+        "Warp: Aeralfos Mini-Boss Duel (City in the Sky)",
+        "Tests Aeralfos aerial swoop timed parries, grounded faint posture breaks, and Clawshot / item pressure.",
+        "D_MN07B",
+        0,
+        51,
+    },
+    {
+        "Warp: Multi-Darknut & King Bulblin Gauntlet (Hyrule Castle)",
+        "Tests Shared Enemy AI Director simultaneous attacker caps and King Bulblin on-foot axe posture/parry duel.",
+        "D_MN09",
+        0,
+        2,
     },
     {
         "Warp: Boss Duel — Death Sword (Arbiter's Grounds)",
@@ -272,17 +286,51 @@ constexpr ArenaPreset kArenas[] = {
     {
         "Warp: Boss Duel — Final Zant (Twin-Blade Castle Phase)",
         "Tests Zant twin-blade flurry & cyclone spin timed parries and posture-break exhaustion punishes.",
-        "D_MN08A",
-        25,
-        10,
-        9,
+        "D_MN08D",
+        0,
+        60,
     },
     {
         "Warp: Boss Duel — Final Sword Ganondorf (1v1 Field Duel)",
         "Tests Final Phase Sword Ganondorf frontal posture pressure, timed Shield Attack parries, and clash-stagger punish windows.",
         "D_MN09B",
+        1,
         0,
+    },
+    {
+        "Warp: Temple Boss — Stallord (Arbiter's Grounds)",
+        "Tests active Stallord Phase 1 & Phase 2 Spinner rail closing and Bow/Bomb Arrow head shots.",
+        "D_MN10A",
         0,
+        50,
+    },
+    {
+        "Warp: Temple Boss — Blizzeta (Snowpeak Ruins)",
+        "Tests active Blizzeta Phase 1/2 pacing (preserving icicle regeneration while cutting ceiling hover waits).",
+        "D_MN11A",
+        0,
+        50,
+    },
+    {
+        "Warp: Temple Boss — Armogohma (Temple of Time)",
+        "Tests guaranteed ceiling eye-beam cycles and active Ball & Chain / heavy grounded carapace smashes.",
+        "D_MN06A",
+        0,
+        50,
+    },
+    {
+        "Warp: Temple Boss — Argorok (City in the Sky)",
+        "Tests tightened Phase 1/2 flight & fire-stream cycles without passive circling delays.",
+        "D_MN07A",
+        0,
+        50,
+    },
+    {
+        "Warp: Hyrule Field Night Elite Ambush (South Field)",
+        "Sets night time (01:00) in Hyrule Field Room 6 to test dynamic Night Elite Patrol spawns and one-time sector bounties.",
+        "F_SP121",
+        0,
+        6,
     },
     {
         "Warp: Zora Armor Swim & Mobility (Lake Hylia)",
@@ -307,28 +355,82 @@ constexpr ArenaPreset kArenas[] = {
     },
 };
 
+int active_save_tbl() {
+    auto* stagInfo = dComIfGp_getStageStagInfo();
+    return stagInfo != nullptr ? dStage_stagInfo_GetSaveTbl(stagInfo) : -1;
+}
+
 void warp_to_arena(ModContext*, void* userData) {
     if (!sandbox_ready() || !userData) return;
     if (dComIfGp_isEnableNextStage() || fopOvlpM_IsDoingReq() != 0) return;
     const auto* arena = static_cast<const ArenaPreset*>(userData);
+    const int curTbl = active_save_tbl();
+    bool forceHumanForm = false;
     if (std::strcmp(arena->stage, "D_MN06B") == 0) {
+        forceHumanForm = true;
         dComIfGs_getSaveData()->getSave(dStage_SaveTbl_LV6).getBit().offStageBossEnemy2();
-        if (const char* cur = dComIfGp_getStartStageName();
-            cur != nullptr && std::strcmp(cur, "D_MN06B") == 0) {
+        if (curTbl == dStage_SaveTbl_LV6) {
+            dComIfGs_offStageMiddleBoss();
+        }
+    } else if (std::strcmp(arena->stage, "D_MN07B") == 0) {
+        forceHumanForm = true;
+        dComIfGs_getSaveData()->getSave(dStage_SaveTbl_LV7).getBit().offStageBossEnemy2();
+        if (curTbl == dStage_SaveTbl_LV7) {
+            dComIfGs_offStageMiddleBoss();
+        }
+    } else if (std::strcmp(arena->stage, "D_MN09") == 0) {
+        forceHumanForm = true;
+        dComIfGs_getSaveData()->getSave(dStage_SaveTbl_LV9).getBit().offStageBossEnemy2();
+        if (curTbl == dStage_SaveTbl_LV9) {
             dComIfGs_offStageMiddleBoss();
         }
     } else if (std::strcmp(arena->stage, "D_MN10B") == 0) {
-        dComIfGs_getSaveData()->getSave(dStage_SaveTbl_LV4).getBit().offStageBossEnemy2();
-        if (const char* cur = dComIfGp_getStartStageName();
-            cur != nullptr && std::strcmp(cur, "D_MN10B") == 0) {
+        forceHumanForm = true;
+        auto& lv4Bits = dComIfGs_getSaveData()->getSave(dStage_SaveTbl_LV4).getBit();
+        lv4Bits.offStageBossEnemy2();
+        lv4Bits.offSwitch(26);
+        if (curTbl == dStage_SaveTbl_LV4) {
             dComIfGs_offStageMiddleBoss();
+            dComIfGs_offSwitch(26, 51);
         }
+    } else if (std::strcmp(arena->stage, "D_MN08D") == 0) {
+        forceHumanForm = true;
+        dComIfGs_getSaveData()->getSave(dStage_SaveTbl_LV8).getBit().offStageBossEnemy();
+        if (curTbl == dStage_SaveTbl_LV8) {
+            dComIfGs_offStageBossEnemy();
+        }
+    } else if (std::strcmp(arena->stage, "D_MN10A") == 0) {
+        forceHumanForm = true;
+        dComIfGs_getSaveData()->getSave(dStage_SaveTbl_LV4).getBit().offStageBossEnemy();
+        if (curTbl == dStage_SaveTbl_LV4) dComIfGs_offStageBossEnemy();
+    } else if (std::strcmp(arena->stage, "D_MN11A") == 0) {
+        forceHumanForm = true;
+        dComIfGs_getSaveData()->getSave(dStage_SaveTbl_LV5).getBit().offStageBossEnemy();
+        if (curTbl == dStage_SaveTbl_LV5) dComIfGs_offStageBossEnemy();
+    } else if (std::strcmp(arena->stage, "D_MN06A") == 0) {
+        forceHumanForm = true;
+        dComIfGs_getSaveData()->getSave(dStage_SaveTbl_LV6).getBit().offStageBossEnemy();
+        if (curTbl == dStage_SaveTbl_LV6) dComIfGs_offStageBossEnemy();
+    } else if (std::strcmp(arena->stage, "D_MN07A") == 0) {
+        forceHumanForm = true;
+        dComIfGs_getSaveData()->getSave(dStage_SaveTbl_LV7).getBit().offStageBossEnemy();
+        if (curTbl == dStage_SaveTbl_LV7) dComIfGs_offStageBossEnemy();
+    } else if (std::strcmp(arena->stage, "F_SP121") == 0) {
+        forceHumanForm = true;
+        dComIfGs_setTime(15.0f);  // 01:00 AM night window for Night Elite Patrols
     } else if (std::strcmp(arena->stage, "D_MN09B") == 0) {
+        forceHumanForm = true;
         // Pre-initialize LV9 mDan switch 1 so daB_GND_Create enters Phase 4 1v1 Sword Ganondorf directly.
         dComIfGs_initDan(dStage_SaveTbl_LV9);
         dComIfGs_onSaveDunSwitch(1);
     }
+    if (forceHumanForm) {
+        dComIfGs_setTransformStatus(0);
+    }
     dComIfGp_setNextStage(arena->stage, arena->point, arena->room, arena->layer);
+    if (forceHumanForm) {
+        g_dComIfG_gameInfo.info.getRestart().mLastMode &= ~0x800000u;
+    }
 }
 
 ModResult add_button(UiElementHandle pane, const char* label, const char* help,
@@ -343,6 +445,19 @@ ModResult add_button(UiElementHandle pane, const char* label, const char* help,
 }
 
 }  // namespace
+
+void apply_full_loadout() {
+    equip_full_loadout(nullptr, nullptr);
+}
+
+bool warp_to_stage(const char* stage, int16_t point, int8_t room, int8_t layer) {
+    if (!stage || !sandbox_ready() || dComIfGp_isEnableNextStage() || fopOvlpM_IsDoingReq() != 0) {
+        return false;
+    }
+    ArenaPreset preset{"AutoPlaytest", "", stage, point, room, layer};
+    warp_to_arena(nullptr, &preset);
+    return dComIfGp_isEnableNextStage() != 0;
+}
 
 ModResult build_controls(UiElementHandle pane) {
     ModResult r = svc_ui->pane_add_section(mod_ctx, pane, "1-Click Playtest Loadout (Isolated Save)");

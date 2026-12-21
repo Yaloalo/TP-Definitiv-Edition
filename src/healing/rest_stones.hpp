@@ -9,5 +9,6 @@ void reset();
 void shutdown();
 bool busy();
 bool rest_available(daAlink_c*);
+bool medallion_attune_available(daAlink_c*);
 void request_rest(daAlink_c*);
 }

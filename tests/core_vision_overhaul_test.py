@@ -58,6 +58,9 @@ SaveData* dComIfGs_getSaveData() { return &g_saveDummy; }
 void* dComIfGp_getStageStagInfo() { return nullptr; }
 int dStage_stagInfo_GetSaveTbl(void*) { return -1; }
 void dComIfGs_onTbox(int) {}
+bool dComIfGs_isTbox(int) { return false; }
+u8 dComIfGp_getNeedLightDropNum() { return 16; }
+void fopAcM_delete(void*) {}
 
 u8 dComIfGp_getStartStageDarkArea() { return g_darkArea; }
 bool dComIfGs_isLightDropGetFlag(u8 a) { return a < 3 && g_vesselOwned[a]; }
@@ -67,6 +70,9 @@ void dComIfGs_setLightDropNum(u8 a, u8 v) { if (a < 3) g_dropNums[a] = v; }
 bool dComIfGs_isStageTbox(u8 tbl, u8 bit) { return g_tboxes.contains({tbl, bit}); }
 void dComIfGs_onStageSwitch(u8 tbl, u8 bit) { g_switches.insert({tbl, bit}); }
 
+struct daE_YM_c { enum { ACT_DOWN = 7 }; u8 mAction = 0, sw = 0; u8 getSwitchBit() const { return sw; } };
+struct daObjDrop_c { int save = 0; int getSave() const { return save; } void removeBodyEffect() {} };
+
 struct CPaneMgr { float alpha = 1.0f; float getAlphaRate() const { return alpha; } void setAlphaRate(float a) { alpha = a; } };
 struct dMeter2Draw_c {
     CPaneMgr parent, si0, si1;
@@ -75,11 +81,20 @@ struct dMeter2Draw_c {
     CPaneMgr* mpSIParent[2]{&si0, &si1};
     CPaneMgr* mpSIParts[16][3]{};
     f32 field_0x62c[16]{};
+    u8 lastDrawnNum = 255, lastDrawnMode = 255;
     dMeter2Draw_c() {
         for (int i = 0; i < 16; ++i)
             for (int j = 0; j < 3; ++j) mpSIParts[i][j] = &parts[i][j];
     }
+    void drawLightDrop(u8 num, u8, f32, f32, f32, f32, u8 mode) { lastDrawnNum = num; lastDrawnMode = mode; }
 };
+struct dMeter2_c {
+    dMeter2Draw_c draw;
+    dMeter2Draw_c* mpMeterDraw = &draw;
+    u8 mLightDropNum = 0;
+    f32 mVesselPosX = 0, mVesselPosY = 0, mVesselScale = 1, mVesselAlpha = 1;
+} g_meter2;
+dMeter2_c* dMeter2Info_getMeterClass() { return &g_meter2; }
 
 // Ordon mocks
 int g_layer = 4;
@@ -146,16 +161,17 @@ namespace pacing::ordon {
 int main() {
     using namespace remaster;
     // 1. Fresh Lanayru Vessel (area = 2): pre-marks 8 curated filler Tears (0 -> 8),
-    //    leaving Twilit Bloat (tbox 53) & Mother-and-Child Isles (tbox 45) untouched!
+    //    syncs mLightDropNum = 8 silently (mode 0, no spurious pickup SFX!), and leaves
+    //    Twilit Bloat (tbox 53) & Mother-and-Child Isles (tbox 45) untouched!
     g_vesselOwned[2] = true;
     g_darkArea = 2;
     pacing::tears::reconcile_eight_tear_vessel(2);
-    assert(g_dropNums[2] == 8);
+    assert(g_dropNums[2] == 8 && g_meter2.mLightDropNum == 8 && g_meter2.draw.lastDrawnMode == 0);
     assert(!g_tboxes.contains({0x04, 53}) && !g_tboxes.contains({0x04, 45}));
     // Idempotent on repeat reconcile:
     pacing::tears::reconcile_eight_tear_vessel(2);
     assert(g_dropNums[2] == 8);
-    // Paired-bead HUD maps 8 -> 0 beads, 9 -> 2 beads, 12 -> 8 beads, 15 -> 14 beads, 16 -> 16 beads!
+    // Paired-bead HUD maps 8 -> 0 beads (with animMode clamped to 0!), 9 -> 2 beads, 12 -> 8, 15 -> 14, 16 -> 16!
     assert(pacing::tears::visual_beads_for(8) == 0);
     assert(pacing::tears::visual_beads_for(9) == 2);
     assert(pacing::tears::visual_beads_for(12) == 8);
@@ -164,10 +180,15 @@ int main() {
 
     dMeter2Draw_c meter;
     dMeter2Draw_c* meterPtr = &meter;
+    u8 zeroNum = 8, zeroMode = 1;
+    void* zeroArgs[8]{&meterPtr, &zeroNum, nullptr, nullptr, nullptr, nullptr, nullptr, &zeroMode};
+    pacing::tears::before_draw_light_drop(nullptr, zeroArgs, nullptr, nullptr);
+    assert(zeroNum == 0 && zeroMode == 0); // prevents out-of-bounds field_0x620[2] write!
+
     u8 rawNum = 9, animMode = 1;
     void* drawArgs[8]{&meterPtr, &rawNum, nullptr, nullptr, nullptr, nullptr, nullptr, &animMode};
     pacing::tears::before_draw_light_drop(nullptr, drawArgs, nullptr, nullptr);
-    assert(rawNum == 2);
+    assert(rawNum == 2 && animMode == 1);
     pacing::tears::after_draw_light_drop(nullptr, drawArgs, nullptr, nullptr);
     assert(meter.field_0x62c[0] == 18.0f); // paired lower bead flashes too!
 
@@ -262,7 +283,7 @@ struct fopEn_enemy_c : fopAc_ac_c {
     cXyz eyePos{};
     struct { s16 y = 0; } shape_angle;
     struct { float y = 0; } speed;
-    float speedF = 0;
+    float speedF = 0, gravity = 0, maxFallSpeed = 0;
     bool downFlg = false, downHit = false, headLock = false;
     bool checkDownFlg() const { return downFlg; }
     bool checkCutDownHitFlg() const { return downHit; }
@@ -287,6 +308,7 @@ struct Sphere {
     void ClrTgHit() { hit = false; }
     void OffAtSetBit() { atSet = false; }
     void OffTgSetBit() { tgSet = false; }
+    void OffTgShield() { shield = false; }
     void OffCoSetBit() { coSet = false; }
     dCcD_GObjInf* GetTgHitObj() { return obj; }
     fopAc_ac_c* GetTgHitAc() { return owner; }
@@ -296,6 +318,7 @@ struct Sphere {
 struct Morf {
     float frame = 0.0f;
     float getFrame() const { return frame; }
+    void setFrame(float f) { frame = f; }
     void setAnm(J3DAnmTransform*, int, float, float, float, float) {}
 } g_morf;
 
@@ -325,18 +348,20 @@ struct daE_KK_c : fopEn_enemy_c {
 };
 struct daB_GG_c : fopEn_enemy_c {
     Morf* mpModelMorf = &g_morf;
+    int mAnm = 0;
     u8 mType = 1, mAction = 0, mSubAction = 2, mMode = 1, mCamMode = 0;
+    f32 field_0x5bc = 0.0f;
     s16 field_0x5cc = 0;
-    Sphere mCcCyl, mCcShieldSph;
+    Sphere mCcCyl, mCcShieldSph, mCcSph[3];
     void SetAction(u8 a, u8 s, u8 m) { mAction = a; mSubAction = s; mMode = m; }
 };
 struct daE_GI_c : fopEn_enemy_c {
     Morf* mpModelMorf = &g_morf;
     int mActionMode = 2, mMoveMode = 2, mInvulnerabilityTimer = 0, mPlayerStunTimer = 30, mCryTimer = 60;
     u8 mDamageDirection = 0, field_0x6a0 = 3, mIsOnHeadLock = 0;
-    Sphere mCcSph[2];
+    Sphere mCcSph[2], mAtSph[4];
     void setBck(int, u8, f32, f32) {}
-    void setActionMode(int a, int m) { mActionMode = a; mMoveMode = m; }
+    void setActionMode(int a, int m) { mActionMode = a; mMoveMode = m; offHeadLockFlg(); }
 };
 
 // Boss Duel Structs
@@ -354,9 +379,9 @@ struct b_gnd_class : fopEn_enemy_c {
 struct daB_ZANT_c : fopEn_enemy_c {
     enum { PHASE_LAST = 6 };
     enum { ACT_LAST_START_DEMO = 17, ACT_LAST_ATTACK = 18, ACT_LAST_TIRED = 19, ACT_LAST_DAMAGE = 20, ACT_LAST_END_DEMO = 21 };
-    enum { BCK_ZAN_SW_FATIGUE = 0x3A };
+    enum { BCK_ZAN_FAINT = 0x10, BCK_ZAN_SW_FATIGUE = 0x3A };
     u8 mFightPhase = PHASE_LAST, mFightCycle = 0, field_0x702 = 1;
-    int mAction = ACT_LAST_ATTACK, mMode = 11, mModeTimer = 0, field_0x6ec = 200;
+    int mAction = ACT_LAST_ATTACK, mMode = 11, mModeTimer = 0, field_0x6ec = 200, field_0x6f0 = 0;
     s16 field_0x6f8 = 0x2000;
     struct { void startCreatureVoice(int, int) {} } mSound;
     Sphere mBodySphCc[2], mRollCc, mSwordCc[2];
@@ -383,6 +408,7 @@ struct daE_VA_c : fopEn_enemy_c {
         ACTION_OPACI_DOWN_DAMAGE_e = 14, ACTION_OPACI_CHASE_e = 15, ACTION_OPACI_ATTACK_e = 16,
         ACTION_OPACI_DAMAGE_e = 17, ACTION_OPACI_FLIP_e = 18, ACTION_OPACI_FADE_AWAY_e = 19, ACTION_OPACI_DEATH_e = 20
     };
+    Morf* mpMorf = &g_morf;
     int mAction = ACTION_OPACI_ATTACK_e, mMode = 1, mAlphaType = 2;
     s16 mAttackSphIFrameTimer = 0, mBodyCylIFrameTimer = 0, mOffTgTimer = 0;
     u8 field_0x1381 = 0, field_0x1386 = 0, mRopesEnabled = 0;
@@ -414,6 +440,13 @@ void notify_deleted(const fopAc_ac_c*) {}
 namespace combat::attack_context {
 uint64_t attack_serial() { return g_serial; }
 float melee_impact_for(daAlink_c*) { return g_impact; }
+}
+namespace progression::medallions { float posture_scale(bool) { return 1.0f; } }
+namespace combat::wolf_combat {
+bool is_wolf_latch_active(const daAlink_c*) { return false; }
+bool valid_wolf_melee_collider(const daAlink_c*, dCcD_GObjInf*) { return false; }
+bool in_lunge_counter_window(const daAlink_c*) { return false; }
+void on_lunge_counter_success() {}
 }
 namespace combat::stance::secondary {
 struct Entry { fopAc_ac_c* actor = nullptr; State state; uint64_t lastParry = 0, attackingBash = 0; uint32_t bashFrame = 0; };
@@ -485,15 +518,20 @@ int main() {
     secondary::after_kk_damage(nullptr, &kkArg, nullptr, nullptr);
     assert(kk.mActionMode == 7 && kk.mMoveMode == 0); // second blocked heavy shatters ice spear!
 
-    // 3. Aeralfos aerial swoop timed parry knocks it into pit-safe crash-fall (0, 3, 11)!
+    // 3. Aeralfos aerial swoop timed parry knocks it into pit-safe crash-fall (0, 3, 11),
+    //    and grounded break initializes BCK_GGB_FAINT (0x16) before SetAction(1, 3, 4)!
     daB_GG_c gg; gg.id = 4; gg.name = fpcNm_B_GG_e; ++g_serial;
     assert(secondary::parry(&gg, &g_link));
     assert(gg.mAction == 0 && gg.mSubAction == 3 && gg.mMode == 11);
+    gg.mAction = 1; gg.mSubAction = 2; gg.mMode = 0; ++g_serial;
+    assert(secondary::parry(&gg, &g_link));
+    assert(gg.mAnm == 0x16 && gg.mAction == 1 && gg.mSubAction == 3 && gg.mMode == 4 && gg.headLock);
 
-    // 4. ReDead Knight timed parry during paralysis scream clears hyper-armor & safely unwinds scream camera!
+    // 4. ReDead Knight timed parry during paralysis scream clears hyper-armor, disables mAtSph[0..3],
+    //    keeps headLock active even though setActionMode(4, 2) calls offHeadLockFlg(), & unwinds scream!
     daE_GI_c gi; gi.id = 5; gi.name = fpcNm_E_GI_e; ++g_serial;
     assert(secondary::parry(&gi, &g_link));
-    assert(gi.field_0x6a0 == 0 && gi.mPlayerStunTimer == 1 && gi.mCryTimer == 20 && gi.headLock);
+    assert(gi.field_0x6a0 == 0 && gi.mPlayerStunTimer == 1 && gi.mCryTimer == 20 && gi.headLock && !gi.mAtSph[0].atSet);
 
     // --- Signature Boss Duels ---
     // 5. Final Phase Sword Ganondorf: horseback phase is ignored; on-foot blocked frontal strikes break posture
@@ -542,14 +580,20 @@ int main() {
     boss_duels::after_rdb_damage(nullptr, &rdbArg, nullptr, nullptr);
     assert(rdb.mAction == 6 && rdb.mMode == 10 && rdb.field_0xfcc == 5); // never prematurely kills!
 
-    // 8. Death Sword posture break crashes him into grounded ACTION_OPACI_DOWN_e with field_0x1381 == 1!
+    // 8. Death Sword ignores high-altitude ACTION_OPACI_FLY_e (preserving 3-arrow shoot-down),
+    //    advances frame past 33 on non-break timed parry, and enforces gravity = -5.0f on posture break!
     daE_VA_c va; va.id = 13; va.name = fpcNm_E_VT_e;
+    va.mAction = daE_VA_c::ACTION_OPACI_FLY_e;
+    assert(!boss_duels::va_eligible(&va));
+    va.mAction = daE_VA_c::ACTION_OPACI_ATTACK_e;
+    g_morf.frame = 31.0f; ++g_serial;
+    assert(boss_duels::parry(&va, &g_link) && g_morf.frame == 34.0f);
     va.mAttackSphs[0].hit = true; va.mAttackSphs[0].owner = &g_link;
     daE_VA_c* vaArg = &va;
     g_impact = 140.0f; ++g_serial;
     boss_duels::before_va_damage(nullptr, &vaArg, nullptr, nullptr);
     boss_duels::after_va_damage(nullptr, &vaArg, nullptr, nullptr);
-    assert(va.mAction == daE_VA_c::ACTION_OPACI_DOWN_e && va.field_0x1381 == 1);
+    assert(va.mAction == daE_VA_c::ACTION_OPACI_DOWN_e && va.field_0x1381 == 1 && va.gravity == -5.0f);
 }
 """
 )
@@ -628,22 +672,27 @@ struct daPy_py_c {
 struct Keep { void* ac = nullptr; void* getActor() { return ac; } };
 struct daAlink_c : daPy_py_c {
     enum {
-        PROC_WAIT, PROC_METAMORPHOSE, PROC_METAMORPHOSE_ONLY, PROC_BOOTS_EQUIP,
+        PROC_WAIT, PROC_PICK_PUT, PROC_METAMORPHOSE, PROC_METAMORPHOSE_ONLY, PROC_BOOTS_EQUIP,
         PROC_DIVE_JUMP, PROC_SWIM_DIVE, PROC_SWIM_HOOKSHOT_MOVE, PROC_MAGNE_BOOTS_FLY,
         PROC_HOOKSHOT_FLY, PROC_HOOKSHOT_WALL_SHOOT, PROC_BOTTLE_DRINK, PROC_BOTTLE_SWING,
         PROC_BOTTLE_OPEN, PROC_BOTTLE_GET, PROC_KANDELAAR_POUR, PROC_KANDELAAR_SWING,
         PROC_DUNGEON_WARP_READY, PROC_DUNGEON_WARP, FLG0_WATER_IN_MOVE = 0x200
     };
     int mProcID = PROC_WAIT, mEquipItem = 0x103, mDamageTimer = 0;
-    u8 clothTimer = 0;
-    bool wolf = false, eventRun = false, swim = false, water = false, sumo = false, heavyBoots = false;
+    u8 clothTimer = 0, mSelectItemId = 0xFF;
+    bool wolf = false, eventRun = false, swim = false, water = false, sumo = false, heavyBoots = false, mode4 = true;
     Keep boomKeep;
     static bool checkFishingRodItem(int i) { return i == dItemNo_FISHING_ROD_1_e; }
     bool checkWolf() const { return wolf; }
     bool checkEventRun() const { return eventRun; }
     bool checkNoResetFlg2(int f) const { return f == FLG2_UNK_80000 && sumo; }
     bool checkNoResetFlg0(int f) const { return f == FLG0_WATER_IN_MOVE && water; }
-    bool checkModeFlg(int m) const { return (m & 0x40000) && swim; }
+    bool checkModeFlg(int m) const { return ((m & 0x40000) && swim) || ((m & 4) && mode4); }
+    int checkItemSetButton(int itemNo) const {
+        if (g_slots[g_selIdx[SELECT_ITEM_X]] == itemNo) return SELECT_ITEM_X;
+        if (g_slots[g_selIdx[SELECT_ITEM_Y]] == itemNo) return SELECT_ITEM_Y;
+        return 2;
+    }
     u8 getClothesChangeWaitTimer() const { return clothTimer; }
     u8 getSwordChangeWaitTimer() const { return 0; }
     u8 getShieldChangeWaitTimer() const { return 0; }
@@ -688,8 +737,8 @@ constexpr int kToastDurationTicks = 50;
         extract(qswap_src, n)
         for n in [
             "show_toast", "item_label_for", "owns_tunic", "can_swap_tunic",
-            "button_locks_iron_boots", "can_swap_items", "valid_wheel_slot",
-            "collect_owned_slots", "cycle_tunic", "cycle_button_item",
+            "button_locks_iron_boots", "can_swap_items", "sync_held_select_item_id",
+            "valid_wheel_slot", "collect_owned_slots", "cycle_tunic", "cycle_button_item",
             "swap_loadout_pair", "before_link_execute", "reset",
         ]
     )

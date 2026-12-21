@@ -208,6 +208,11 @@ void reset() {
     g_nearest=g_channelSite=g_requested=-1; g_menuChannel=false; g_prompt.clear();
 }
 bool rest_available(daAlink_c* link) { return markers_enabled() && nearest(link)>=0 && safe(link); }
+bool medallion_attune_available(daAlink_c* link) {
+    if (!is_active() || !progression::ready() || !link || !player::gameplay_running()) return false;
+    if (tuning::get().flaskEnabled && tuning::get().restStones) return rest_available(link);
+    return idle(link) && !threat(link, 3000);
+}
 bool busy() { return enabled() && (g_timers.channel>0 || g_menuChannel); }
 void request_rest(daAlink_c* link) { if (rest_available(link)) g_requested=nearest(link); }
 void tick(daAlink_c* link) {

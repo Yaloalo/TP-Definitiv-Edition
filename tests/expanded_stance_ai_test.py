@@ -37,13 +37,16 @@ struct daPy_py_c {
         CUT_TYPE_MORTAL_DRAW_A, CUT_TYPE_MORTAL_DRAW_B, CUT_TYPE_LARGE_JUMP_INIT,
         CUT_TYPE_LARGE_JUMP, CUT_TYPE_LARGE_JUMP_FINISH, CUT_TYPE_JUMP,
         CUT_TYPE_LARGE_TURN_LEFT, CUT_TYPE_LARGE_TURN_RIGHT,
-        CUT_TYPE_TURN_LEFT, CUT_TYPE_TURN_RIGHT, CUT_TYPE_NORMAL
+        CUT_TYPE_TURN_LEFT, CUT_TYPE_TURN_RIGHT, CUT_TYPE_NORMAL,
+        CUT_TYPE_WOLF_LOCK, CUT_TYPE_WOLF_JUMP, CUT_TYPE_WOLF_JUMP_S_FINISH,
+        CUT_TYPE_WOLF_TURN_LEFT, CUT_TYPE_WOLF_TURN_RIGHT, CUT_TYPE_WOLF_JUMP_S
     };
 };
 struct daAlink_c : daPy_py_c {
     enum {
         PROC_WAIT, PROC_BOTTLE_DRINK, PROC_HORSE_BOTTLE_DRINK,
-        PROC_CANOE_BOTTLE_DRINK, PROC_WOLF_SIT, PROC_CUT_FINISH, PROC_CUT_JUMP
+        PROC_CANOE_BOTTLE_DRINK, PROC_WOLF_SIT, PROC_CUT_FINISH, PROC_CUT_JUMP,
+        PROC_WOLF_JUMP_ATTACK, PROC_WOLF_WAIT_ATTACK, PROC_WOLF_ROLL_ATTACK, PROC_WOLF_LOCK_ATTACK
     };
     int mProcID = PROC_WAIT;
     int cut = CUT_TYPE_NORMAL;
@@ -59,6 +62,8 @@ namespace remaster {
 bool is_active() { return g_active; }
 namespace player { bool gameplay_running() { return g_running; } }
 namespace healing::wolf { bool busy() { return g_wolfBusy; } }
+namespace progression::medallions { float posture_scale(bool) { return 1.0f; } }
+namespace combat::wolf_combat { bool in_lunge_counter_window(const daAlink_c*) { return false; } }
 namespace combat::attack_context {
 using AttackKind = techniques::Attack;
 int g_healingVisibleTicks = 0;
@@ -236,6 +241,13 @@ void notify_deleted(const fopAc_ac_c*) {}
 namespace combat::attack_context {
 uint64_t attack_serial() { return g_serial; }
 float melee_impact_for(daAlink_c*) { return g_impact; }
+}
+namespace progression::medallions { float posture_scale(bool) { return 1.0f; } }
+namespace combat::wolf_combat {
+bool is_wolf_latch_active(const daAlink_c*) { return false; }
+bool valid_wolf_melee_collider(const daAlink_c*, dCcD_GObjInf*) { return false; }
+bool in_lunge_counter_window(const daAlink_c*) { return false; }
+void on_lunge_counter_success() {}
 }
 namespace combat::stance::adapters {
 constexpr s16 kLizardAttack0 = 4, kLizardAttack = 5, kLizardTailAttack = 6, kLizardJump = 8;

@@ -89,7 +89,7 @@ inline constexpr CapabilityProfile kChilfos{
     .profileName = fpcNm_E_KK_e,
     .engageRange = 1750.0f,
     .attackRangeMin = 180.0f,
-    .attackRangeMax = 680.0f,
+    .attackRangeMax = 1500.0f,  // Matches native spear_throw_range (1500) & direct_attack_range (900)
     .flankPreferredRange = 520.0f,
     .supportPreferredRange = 700.0f,
     .commitTicks = 18,

@@ -69,6 +69,10 @@ struct State { float current; };
 State state() { return {g_staminaCurrent}; }
 void drain(float amount, const char*) { g_drained += amount; }
 }
+namespace progression::medallions {
+float stamina_regen_scale() { return 1.0f; }
+float dodge_sprint_cost_scale() { return 1.0f; }
+}
 namespace combat::armor_roles {
 """
     + "".join(
@@ -264,6 +268,13 @@ namespace ai::director { void notify_deleted(const fopAc_ac_c*) {} }
 namespace combat::attack_context {
 uint64_t attack_serial() { return 1; }
 float melee_impact_for(daAlink_c*) { return 10.0f; }
+}
+namespace progression::medallions { float posture_scale(bool) { return 1.0f; } }
+namespace combat::wolf_combat {
+bool is_wolf_latch_active(const daAlink_c*) { return false; }
+bool valid_wolf_melee_collider(const daAlink_c*, dCcD_GObjInf*) { return false; }
+bool in_lunge_counter_window(const daAlink_c*) { return false; }
+void on_lunge_counter_success() {}
 }
 namespace combat::stance {
 void apply_item_pressure(daE_OC_c*, uint64_t, float impact, bool headLock) {

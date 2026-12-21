@@ -1,13 +1,16 @@
 #include "combat/stamina.hpp"
 #include "combat/armor_roles.hpp"
+#include "combat/wolf_combat.hpp"
 #include "core/hooks.hpp"
 #include "combat/manual_shield.hpp"
 #include "combat/techniques.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 #include "core/player.hpp"
 #include "core/tuning.hpp"
+#include "progression/medallions.hpp"
 #include "progression/rewards.hpp"
 #include "d/actor/d_a_alink.h"
 #include "d/d_com_inf_game.h"
@@ -242,6 +245,21 @@ void spin_charge_post(ModContext*, void* args, void* result, void*) {
     spend(great && tuning::get().combatTechniques ? tuning::get().costGreatSpin : tuning::get().costSpin, "spin attack");
 }
 
+template <int64_t tuning::Values::*Cost, bool NotifyLunge>
+void wolf_attack_charge_post(ModContext*, void*, void* retval, void* what) {
+    if (!succeeded(retval)) return;
+    if constexpr (NotifyLunge) {
+        wolf_combat::notify_wolf_lunge_started();
+    }
+    const int64_t base = tuning::get().*Cost;
+    if (base <= 0) return;
+    const int64_t scaled = std::max<int64_t>(
+        1, static_cast<int64_t>(std::lround(
+               static_cast<float>(base) *
+               progression::medallions::wolf_stamina_cost_scale())));
+    spend(scaled, static_cast<const char*>(what));
+}
+
 }  // namespace
 
 void reset() {
@@ -273,9 +291,9 @@ ModResult install() {
     if (r == MOD_OK) r = add_charge<LinkCutFinishJumpUpInit>(charge_post<&V::costTechnique>, "back slice");
     if (r == MOD_OK) r = add_charge<LinkCutDownInit>(charge_post<&V::costTechnique>, "ending blow");
     if (r == MOD_OK) r = add_charge<LinkGuardAttackInit>(charge_post<&V::costShieldAttack>, "shield attack");
-    if (r == MOD_OK) r = add_charge<WolfWaitAttackInit>(charge_post<&V::costSwing>, "wolf bite");
-    if (r == MOD_OK) r = add_charge<WolfJumpAttackInit>(charge_post<&V::costTechnique>, "wolf jump attack");
-    if (r == MOD_OK) r = add_charge<WolfRollAttackInit>(charge_post<&V::costSpin>, "wolf spin");
+    if (r == MOD_OK) r = add_charge<WolfWaitAttackInit>(wolf_attack_charge_post<&V::costSwing, false>, "wolf bite");
+    if (r == MOD_OK) r = add_charge<WolfJumpAttackInit>(wolf_attack_charge_post<&V::costTechnique, true>, "wolf jump attack");
+    if (r == MOD_OK) r = add_charge<WolfRollAttackInit>(wolf_attack_charge_post<&V::costSpin, false>, "wolf spin");
     if (r == MOD_OK) r = add_charge<WolfSideStepInit>(on_targeted_dodge_post, "wolf sidestep");
     if (r == MOD_OK) r = add_charge<WolfBackJumpInit>(on_targeted_dodge_post, "wolf backflip");
     return r;

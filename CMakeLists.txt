@@ -7,7 +7,7 @@ if (NOT DEFINED CMAKE_BUILD_TYPE AND NOT DEFINED ENV{CMAKE_BUILD_TYPE})
     set(CMAKE_BUILD_TYPE "RelWithDebInfo" CACHE STRING "Build type")
 endif ()
 
-project(tp_remaster VERSION 0.19.0 LANGUAGES CXX)
+project(tp_remaster VERSION 1.0.0 LANGUAGES CXX)
 
 # Must match the Dusklight release the mod runs on: game structs and symbols are version-specific.
 if (NOT DUSKLIGHT_VERSION)
@@ -28,6 +28,7 @@ add_mod(tp_remaster
             src/core/difficulty.cpp
             src/core/player.cpp
             src/core/hooks.cpp
+            src/debug/auto_playtest.cpp
             src/debug/sandbox.cpp
             src/progression/rewards.cpp
             src/progression/growth.cpp
@@ -35,6 +36,7 @@ add_mod(tp_remaster
             src/progression/spring.cpp
             src/progression/collections.cpp
             src/progression/treasures.cpp
+            src/progression/medallions.cpp
             src/healing/flask.cpp
             src/healing/rest_stones.cpp
             src/healing/wolf.cpp
@@ -57,12 +59,15 @@ add_mod(tp_remaster
             src/combat/stance_adapters.cpp
             src/combat/secondary_stance.cpp
             src/combat/boss_duels.cpp
+            src/combat/wolf_combat.cpp
             src/ai/director.cpp
             src/input/combat_controller.cpp
             src/combat/dodge.cpp
             src/combat/manual_shield.cpp
             src/combat/enemy_hard_mode.cpp
             src/combat/boss_hard_mode.cpp
+            src/combat/temple_bosses.cpp
+            src/combat/field_elites.cpp
             src/combat/enemy_slow_motion.cpp
             ${ENEMY_PROFILE_SOURCES}
             src/hud/prompt.cpp
@@ -179,6 +184,12 @@ if (BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING AND NOT MSVC)
     target_compile_options(dialogue_models_test PRIVATE -UNDEBUG)
     add_test(NAME dialogue_models COMMAND dialogue_models_test)
     add_test(NAME dialogue_callbacks COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/dialogue_callbacks_test.py")
+    add_executable(overhaul_stress_test tests/overhaul_stress_test.cpp)
+    target_include_directories(overhaul_stress_test PRIVATE src)
+    target_compile_options(overhaul_stress_test PRIVATE -UNDEBUG)
+    add_test(NAME overhaul_stress COMMAND overhaul_stress_test)
+    add_test(NAME formal_z3_proofs COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/formal_z3_proofs.py")
+    add_test(NAME formal_lean4_proofs COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/formal_lean4_proofs.py")
     # Keep assertions enabled in RelWithDebInfo/Release test binaries.
     target_compile_options(enemy_timing_test PRIVATE -UNDEBUG)
 
@@ -197,13 +208,13 @@ if (BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING AND NOT MSVC)
         endif ()
         add_custom_target(qa ALL
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/qa.py" ${_qa_arguments}
-            DEPENDS tp_remaster_package enemy_timing_test progression_test resources_models_test movement_hud_models_test treasure_ward_models_test dialogue_models_test ai_director_models_test
+            DEPENDS tp_remaster_package enemy_timing_test progression_test resources_models_test movement_hud_models_test treasure_ward_models_test dialogue_models_test ai_director_models_test overhaul_stress_test
             COMMENT "Running Definitive Edition automated QA gate"
             USES_TERMINAL VERBATIM)
     else ()
         add_custom_target(qa ALL
             COMMAND "${CMAKE_CTEST_COMMAND}" --test-dir "${CMAKE_CURRENT_BINARY_DIR}" --output-on-failure --timeout 120 -C "$<CONFIG>"
-            DEPENDS tp_remaster_package enemy_timing_test progression_test resources_models_test movement_hud_models_test treasure_ward_models_test dialogue_models_test ai_director_models_test
+            DEPENDS tp_remaster_package enemy_timing_test progression_test resources_models_test movement_hud_models_test treasure_ward_models_test dialogue_models_test ai_director_models_test overhaul_stress_test
             COMMENT "Running regression fixtures (host ABI audit currently supports Linux ELF only)"
             USES_TERMINAL VERBATIM)
     endif ()

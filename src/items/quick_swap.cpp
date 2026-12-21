@@ -103,7 +103,9 @@ bool can_swap_tunic(daAlink_c* link) {
         return false;
     }
     // Block while any model DVD load is in flight or Wooden Sword (in mpArcHeap) is equipped.
-    if (link->getClothesChangeWaitTimer() != 0 || link->getSwordChangeWaitTimer() != 0 ||
+    // Note: mSwordChangeWaitTimer == 100 (>= 30) is daAlink_c's sentinel when no sword is owned.
+    const u8 swordWait = link->getSwordChangeWaitTimer();
+    if (link->getClothesChangeWaitTimer() != 0 || (swordWait != 0 && swordWait < 30) ||
         link->getShieldChangeWaitTimer() != 0 || daPy_py_c::checkWoodSwordEquip()) {
         return false;
     }
@@ -153,7 +155,13 @@ bool can_swap_items(daAlink_c* link) {
         link->checkSpinnerRide() || link->checkBowAnime()) {
         return false;
     }
+    // Block mid-action item states when holding a wheel item outside neutral wait (mode flag 4).
+    if (link->mEquipItem != dItemNo_NONE_e && link->mEquipItem != 0x103 &&
+        link->mEquipItem != 0x102 && link->mEquipItem != 0x10B && !link->checkModeFlg(4)) {
+        return false;
+    }
     switch (link->mProcID) {
+    case daAlink_c::PROC_PICK_PUT:
     case daAlink_c::PROC_HOOKSHOT_FLY:
     case daAlink_c::PROC_HOOKSHOT_WALL_SHOOT:
     case daAlink_c::PROC_SWIM_HOOKSHOT_MOVE:
@@ -168,6 +176,27 @@ bool can_swap_items(daAlink_c* link) {
         return false;
     default:
         return true;
+    }
+}
+
+void sync_held_select_item_id(daAlink_c* link, u8 prevHeldSlot) {
+    if (!link || link->mEquipItem == dItemNo_NONE_e || link->mEquipItem == 0x103 ||
+        link->mEquipItem == 0x102 || link->mEquipItem == 0x10B) {
+        return;
+    }
+    if (prevHeldSlot != dItemNo_NONE_e) {
+        if (dComIfGs_getSelectItemIndex(SELECT_ITEM_X) == prevHeldSlot) {
+            link->mSelectItemId = SELECT_ITEM_X;
+            return;
+        }
+        if (dComIfGs_getSelectItemIndex(SELECT_ITEM_Y) == prevHeldSlot) {
+            link->mSelectItemId = SELECT_ITEM_Y;
+            return;
+        }
+    }
+    const int btn = link->checkItemSetButton(link->mEquipItem);
+    if (btn == SELECT_ITEM_X || btn == SELECT_ITEM_Y) {
+        link->mSelectItemId = static_cast<u8>(btn);
     }
 }
 
@@ -253,9 +282,12 @@ void cycle_button_item(daAlink_c* link, int btnIdx) {
     }
     if (nextSlot == dItemNo_NONE_e) return;
 
+    const u8 prevHeldSlot =
+        link->mSelectItemId < 2 ? dComIfGs_getSelectItemIndex(link->mSelectItemId) : dItemNo_NONE_e;
     // Clear mix index BEFORE setting select item index so stale Bow/Rod combos never leak!
     dComIfGs_setMixItemIndex(btnIdx, dItemNo_NONE_e);
     dComIfGs_setSelectItemIndex(btnIdx, nextSlot);
+    sync_held_select_item_id(link, prevHeldSlot);
     if (Z2GetAudioMgr()) {
         Z2GetAudioMgr()->seStart(Z2SE_SY_ITEM_SET_X, nullptr, 0, 0, 1.0f, 1.0f, -1.0f, -1.0f, 0);
     }
@@ -318,6 +350,8 @@ void swap_loadout_pair(daAlink_c* link) {
         return;
     }
 
+    const u8 prevHeldSlot =
+        link->mSelectItemId < 2 ? dComIfGs_getSelectItemIndex(link->mSelectItemId) : dItemNo_NONE_e;
     g_altPair = current;
     g_activeSet = g_activeSet == 1 ? 2 : 1;
 
@@ -325,6 +359,7 @@ void swap_loadout_pair(daAlink_c* link) {
     dComIfGs_setSelectItemIndex(SELECT_ITEM_X, target.xSlot);
     dComIfGs_setMixItemIndex(SELECT_ITEM_Y, target.yMix);
     dComIfGs_setSelectItemIndex(SELECT_ITEM_Y, target.ySlot);
+    sync_held_select_item_id(link, prevHeldSlot);
     if (Z2GetAudioMgr()) {
         Z2GetAudioMgr()->seStart(Z2SE_SY_ITEM_SET_X, nullptr, 0, 0, 1.0f, 1.0f, -1.0f, -1.0f, 0);
     }

@@ -2,6 +2,7 @@
 // Source commit: 9bb214d47617c9bc295d22facf36c35d17661e5a.
 // Adapted to the Definitive Overhaul game mode, shared hooks and tuning.
 #include "boss_hard_mode.hpp"
+#include "combat/temple_bosses.hpp"
 
 #include "core/hooks.hpp"
 #include "core/tuning.hpp"
@@ -382,12 +383,25 @@ HookAction before_boss_execute(ModContext*, void* args, void*, void*) {
     return HOOK_CONTINUE;
 }
 
-void after_boss_execute(ModContext*, void*, void*, void*) {
+void after_boss_execute(ModContext*, void* args, void*, void*) {
     if (s_bossExecuteDepth == 0) return;
     --s_bossExecuteDepth;
     if (s_bossExecuteDepth < s_bossExecuteFrames.size()) {
         finish_actor(s_bossExecuteFrames[s_bossExecuteDepth]);
         s_bossExecuteFrames[s_bossExecuteDepth] = {};
+    }
+    if (auto* actor = reinterpret_cast<fopAc_ac_c*>(mods::arg<void*>(args, 0));
+        actor != nullptr && is_active() && player::gameplay_running()) {
+        switch (fopAcM_GetName(actor)) {
+        case fpcNm_B_BQ_e:
+            temple_bosses::after_diababa_execute(*static_cast<b_bq_class*>(actor));
+            break;
+        case fpcNm_E_FM_e:
+            temple_bosses::after_fyrus_execute(*static_cast<e_fm_class*>(actor));
+            break;
+        default:
+            break;
+        }
     }
 }
 

@@ -1,8 +1,12 @@
 #include "combat/armor_roles.hpp"
 
+#include <algorithm>
+#include <cmath>
+
 #include "core/tuning.hpp"
 #include "d/actor/d_a_alink.h"
 #include "d/d_com_inf_game.h"
+#include "progression/medallions.hpp"
 #include "services.hpp"
 
 namespace remaster::combat::armor_roles {
@@ -30,11 +34,17 @@ roles::ArmorModifiers active_modifiers(const daAlink_c* link) {
 }
 
 float stamina_regen_scale(const daAlink_c* link) {
-    return active_modifiers(link).staminaRegenScale;
+    return active_modifiers(link).staminaRegenScale *
+           progression::medallions::stamina_regen_scale();
 }
 
 int64_t adjust_dodge_cost(const daAlink_c* link, int64_t baseCost) {
-    return roles::scaled_dodge_cost(baseCost, active_modifiers(link));
+    const int64_t tunicScaled = roles::scaled_dodge_cost(baseCost, active_modifiers(link));
+    if (tunicScaled <= 0) return 0;
+    return std::max<int64_t>(
+        1, static_cast<int64_t>(std::lround(
+               static_cast<float>(tunicScaled) *
+               progression::medallions::dodge_sprint_cost_scale())));
 }
 
 float swim_dash_cost_scale(const daAlink_c* link) {

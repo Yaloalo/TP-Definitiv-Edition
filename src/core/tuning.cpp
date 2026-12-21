@@ -64,6 +64,9 @@ VarSpec g_specs[] = {
     QUICK_BOOL_VAR(Combat, nullptr, combatTechniques, "Heavy attacks, guard counters & Great Spin"),
     QUICK_BOOL_VAR(Combat, nullptr, hiddenStance, "Hidden enemy stance & timed parries"),
     QUICK_BOOL_VAR(Combat, nullptr, bossDuels, "Signature boss posture & parry duels (Ganondorf, Zant, Bulblin, Death Sword)"),
+    QUICK_BOOL_VAR(Combat, nullptr, activeTempleBosses, "Active Temple Boss mechanics (Spinner Stallord, Morpheel, Blizzeta, Armogohma, Argorok)"),
+    QUICK_BOOL_VAR(Combat, nullptr, wolfCombatOverhaul, "Wolf posture pressure, lunge counters & Twilight Flash (R + Y)"),
+    QUICK_BOOL_VAR(Combat, nullptr, hyruleFieldNightElites, "Hyrule Field night elite ambush patrols"),
     QUICK_BOOL_VAR(Combat, nullptr, combatItemRoles, "Combat item posture & armor-breaking roles"),
     QUICK_BOOL_VAR(Combat, nullptr, armorRoles, "Distinct Hero, Zora & Magic Armor roles"),
     INT_VAR(Combat, nullptr, bokoblinStance, "Sturdy Bokoblin stance", 25, 150, 5, nullptr),
@@ -158,6 +161,7 @@ VarSpec g_specs[] = {
     LONG_SLIDER_VAR(HealingAndEconomy, nullptr, passiveFlaskRestMs, "Stillness duration", 5000),
 
     BOOL_VAR(HealingAndEconomy, "Magic Armor & Merchants", magicWard, "Rechargeable Magic Armor ward"),
+    QUICK_BOOL_VAR(HealingAndEconomy, nullptr, relicMedallions, "Relic Medallions (equip up to 2 at Sacred Rest Stones)"),
     SLIDER_VAR(HealingAndEconomy, nullptr, wardRecoveryDelayMs, "Ward recovery delay", 1000),
     SLIDER_VAR(HealingAndEconomy, nullptr, wardRecoveryIntervalMs, "Time per ward charge", 1000),
     BOOL_VAR(HealingAndEconomy, nullptr, economyDialogue, "Rewritten merchant & donation dialogue"),

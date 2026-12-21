@@ -20,6 +20,7 @@ DEFINE_HOOK(&daAlink_c::getSpinnerRideRotAngleMax, SpinnerRideRotMax);
 DEFINE_HOOK(&daAlink_c::getSpinnerRideRotAngleMin, SpinnerRideRotMin);
 DEFINE_HOOK(&daSpinner_c::setAnm, SpinnerSetAnm);
 DEFINE_HOOK(&daAlink_c::procCopyRodSwingInit, CopyRodSwingInit);
+DEFINE_HOOK(&daAlink_c::initLockAt, InitLockAt);
 
 constexpr s16 kOffRailMoveTicks = 240;
 constexpr s16 kBoostRefreshTicks = 150;
@@ -35,9 +36,9 @@ bool spinner_overworld_active(daAlink_c* link) {
 
 daSpinner_c* active_spinner_for(daAlink_c* link) {
     if (!link) return nullptr;
-    fopAc_ac_c* item = link->mItemAcKeep.getActor();
-    if (!item || fopAcM_GetName(item) != fpcNm_SPINNER_e) return nullptr;
-    return static_cast<daSpinner_c*>(item);
+    fopAc_ac_c* ride = link->mRideAcKeep.getActor();
+    if (!ride || fopAcM_GetName(ride) != fpcNm_SPINNER_e) return nullptr;
+    return static_cast<daSpinner_c*>(ride);
 }
 
 void after_spinner_move_time(ModContext*, void* args, void* result, void*) {
@@ -106,6 +107,15 @@ void after_copy_rod_swing_init(ModContext*, void* args, void* result, void*) {
     link->mAtCps[0].SetAtAtp(link->checkCopyRodTopUse() ? 2 : 1);
 }
 
+void after_init_lock_at(ModContext*, void* args, void*, void*) {
+    if (!is_active()) return;
+    auto* link = mods::arg<daAlink_c*>(args, 0);
+    if (link) {
+        // Ensure Dominion Rod's 1500-unit aiming raycast never inherits melee swing AtAtp!
+        link->mAtCps[0].SetAtAtp(0);
+    }
+}
+
 }  // namespace
 
 void reset() {
@@ -120,6 +130,7 @@ ModResult install() {
     if (r == MOD_OK) r = mods::hook::add_pre<SpinnerSetAnm>(before_spinner_set_anm);
     if (r == MOD_OK) r = mods::hook::add_post<SpinnerSetAnm>(after_spinner_set_anm);
     if (r == MOD_OK) r = mods::hook::add_post<CopyRodSwingInit>(after_copy_rod_swing_init);
+    if (r == MOD_OK) r = mods::hook::add_post<InitLockAt>(after_init_lock_at);
     return r;
 }
 

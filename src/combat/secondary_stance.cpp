@@ -9,6 +9,7 @@
 #include "combat/attack_context.hpp"
 #include "combat/item_roles.hpp"
 #include "combat/stance_model.hpp"
+#include "combat/wolf_combat.hpp"
 #include "core/player.hpp"
 #include "core/tuning.hpp"
 #include "d/actor/d_a_alink.h"
@@ -20,6 +21,8 @@
 #include "d/d_item.h"
 #include "f_op/f_op_actor_mng.h"
 #include "f_pc/f_pc_name.h"
+#include "m_Do/m_Do_ext.h"
+#include "progression/medallions.hpp"
 #include "services.hpp"
 
 namespace remaster::combat::stance::secondary {
@@ -71,8 +74,12 @@ Entry& entry_for(fopAc_ac_c* actor) {
 }
 
 bool melee_sword_or_shield(dCcD_GObjInf* collider) {
-    return collider != nullptr &&
-           collider->ChkAtType(AT_TYPE_NORMAL_SWORD | AT_TYPE_MASTER_SWORD | AT_TYPE_SHIELD_ATTACK) != 0;
+    if (!collider) return false;
+    if (auto* link = daAlink_getAlinkActorClass(); link && link->checkWolf()) {
+        return !wolf_combat::is_wolf_latch_active(link) &&
+               wolf_combat::valid_wolf_melee_collider(link, collider);
+    }
+    return collider->ChkAtType(AT_TYPE_NORMAL_SWORD | AT_TYPE_MASTER_SWORD | AT_TYPE_SHIELD_ATTACK) != 0;
 }
 
 // --- 1. Stalfos (e_sf_class, fpcNm_E_SF_e) ---
@@ -131,7 +138,7 @@ HookAction before_sf_damage(ModContext*, void* args, void*, void*) {
         return HOOK_CONTINUE;
     }
     auto* link = daAlink_getAlinkActorClass();
-    if (!link || link->checkWolf()) return HOOK_CONTINUE;
+    if (!link || (link->checkWolf() && wolf_combat::is_wolf_latch_active(link))) return HOOK_CONTINUE;
 
     dCcD_GObjInf* collider = nullptr;
     fopAc_ac_c* owner = nullptr;
@@ -179,6 +186,10 @@ void after_sf_damage(ModContext*, void* args, void*, void*) {
     auto* sf = mods::arg<e_sf_class*>(args, 0);
     if (!active() || !sf || hit.actor != &sf->actor || hit.impact <= 0.0f) return;
     if (sf->mAction >= kSfCrash || sf->actor.health <= 0) return;
+    if (auto* link = daAlink_getAlinkActorClass(); link && link->checkWolf()) {
+        if (wolf_combat::is_wolf_latch_active(link)) return;
+        if (hit.attacking && wolf_combat::in_lunge_counter_window(link)) wolf_combat::on_lunge_counter_success();
+    }
 
     const bool isItem = hit.item != roles::CombatItem::None;
     const roles::ItemSpec spec = roles::spec_for_item(hit.item);
@@ -268,7 +279,7 @@ HookAction before_kk_damage(ModContext*, void* args, void*, void*) {
     g_kkContacts.push_back({});
     if (!kk_eligible(kk) || kk->mDamageTimer != 0 || !kk->mCyl.ChkTgHit()) return HOOK_CONTINUE;
     auto* link = daAlink_getAlinkActorClass();
-    if (!link || link->checkWolf()) return HOOK_CONTINUE;
+    if (!link || (link->checkWolf() && wolf_combat::is_wolf_latch_active(link))) return HOOK_CONTINUE;
 
     auto* collider = static_cast<dCcD_GObjInf*>(kk->mCyl.GetTgHitObj());
     fopAc_ac_c* owner = kk->mCyl.GetTgHitAc();
@@ -302,6 +313,10 @@ void after_kk_damage(ModContext*, void* args, void*, void*) {
     g_kkContacts.pop_back();
     auto* kk = mods::arg<daE_KK_c*>(args, 0);
     if (!kk_eligible(kk) || hit.actor != kk || hit.impact <= 0.0f) return;
+    if (auto* link = daAlink_getAlinkActorClass(); link && link->checkWolf()) {
+        if (wolf_combat::is_wolf_latch_active(link)) return;
+        if (hit.attacking && wolf_combat::in_lunge_counter_window(link)) wolf_combat::on_lunge_counter_success();
+    }
 
     const bool isItem = hit.item != roles::CombatItem::None;
     const roles::ItemSpec spec = roles::spec_for_item(hit.item);
@@ -380,8 +395,23 @@ void gg_break_or_stagger(daB_GG_c* gg) {
             gg->SetAction(0, 3, 11);
         }
     } else if (gg->mAction == 1) {
-        // Grounded stance break / timed parry: enter native BCK_GGB_FAINT (mSubAction=3, mMode=4),
-        // dropping its shield and enabling Helm Splitter head-lock!
+        // Grounded stance break / timed parry: initialize non-looping BCK_GGB_FAINT (0x16),
+        // drop shield & sword colliders, zero velocity, and enable Helm Splitter head-lock!
+        constexpr int kGgBckFaint = 0x16;
+        if (auto* anm = static_cast<J3DAnmTransform*>(dComIfG_getObjectRes("B_gg", kGgBckFaint))) {
+            gg->mpModelMorf->setAnm(anm, J3DFrameCtrl::EMode_NONE, 5.0f, 1.0f, 0.0f, -1.0f);
+        }
+        gg->mAnm = kGgBckFaint;
+        gg->onHeadLockFlg();
+        gg->mCcShieldSph.OffTgSetBit();
+        gg->mCcCyl.OffTgShield();
+        gg->mCcShieldSph.OffTgShield();
+        for (int i = 0; i < 3; ++i) {
+            gg->mCcSph[i].OffAtSetBit();
+        }
+        gg->speedF = 0.0f;
+        gg->field_0x5bc = 0.0f;
+        gg->field_0x5cc = 20;
         gg->SetAction(1, 3, 4);
     }
 }
@@ -391,7 +421,7 @@ HookAction before_gg_damage(ModContext*, void* args, void*, void*) {
     g_ggContacts.push_back({});
     if (!gg_eligible(gg) || gg->field_0x5cc != 0) return HOOK_CONTINUE;
     auto* link = daAlink_getAlinkActorClass();
-    if (!link || link->checkWolf()) return HOOK_CONTINUE;
+    if (!link || (link->checkWolf() && wolf_combat::is_wolf_latch_active(link))) return HOOK_CONTINUE;
 
     dCcD_GObjInf* collider = nullptr;
     fopAc_ac_c* owner = nullptr;
@@ -434,6 +464,10 @@ void after_gg_damage(ModContext*, void* args, void*, void*) {
     auto* gg = mods::arg<daB_GG_c*>(args, 0);
     // Respect City in the Sky 50%-HP reinforcement demo (Guard() sets mAction = ACTION_DEMO = 3).
     if (!gg_eligible(gg) || hit.actor != gg || hit.impact <= 0.0f) return;
+    if (auto* link = daAlink_getAlinkActorClass(); link && link->checkWolf()) {
+        if (wolf_combat::is_wolf_latch_active(link)) return;
+        if (hit.attacking && wolf_combat::in_lunge_counter_window(link)) wolf_combat::on_lunge_counter_success();
+    }
 
     const bool isItem = hit.item != roles::CombatItem::None;
     const roles::ItemSpec spec = roles::spec_for_item(hit.item);
@@ -501,10 +535,14 @@ void gi_release_scream_safely(daE_GI_c* gi) {
 void gi_stagger(daE_GI_c* gi, float animSpeed) {
     gi->field_0x6a0 = 0;  // Clear broadsword/scream hyper-armor
     gi_release_scream_safely(gi);
-    gi->mIsOnHeadLock = TRUE;
-    gi->onHeadLockFlg();
+    for (int i = 0; i < 4; ++i) {
+        gi->mAtSph[i].OffAtSetBit();
+    }
     gi->setBck((gi->mDamageDirection & 1) ? 6 : 7, 0, 3.0f, animSpeed);
     gi->setActionMode(4, 2);
+    // Must be called AFTER setActionMode(4, 2), which internally calls offHeadLockFlg()!
+    gi->mIsOnHeadLock = TRUE;
+    gi->onHeadLockFlg();
     gi->speedF = -12.0f;
     gi->mInvulnerabilityTimer = 12;
 }
@@ -514,7 +552,7 @@ HookAction before_gi_damage(ModContext*, void* args, void*, void*) {
     g_giContacts.push_back({});
     if (!gi_eligible(gi) || gi->mInvulnerabilityTimer != 0) return HOOK_CONTINUE;
     auto* link = daAlink_getAlinkActorClass();
-    if (!link || link->checkWolf()) return HOOK_CONTINUE;
+    if (!link || (link->checkWolf() && wolf_combat::is_wolf_latch_active(link))) return HOOK_CONTINUE;
 
     dCcD_GObjInf* collider = nullptr;
     fopAc_ac_c* owner = nullptr;
@@ -554,6 +592,10 @@ void after_gi_damage(ModContext*, void* args, void*, void*) {
     g_giContacts.pop_back();
     auto* gi = mods::arg<daE_GI_c*>(args, 0);
     if (!gi_eligible(gi) || hit.actor != gi || hit.impact <= 0.0f) return;
+    if (auto* link = daAlink_getAlinkActorClass(); link && link->checkWolf()) {
+        if (wolf_combat::is_wolf_latch_active(link)) return;
+        if (hit.attacking && wolf_combat::in_lunge_counter_window(link)) wolf_combat::on_lunge_counter_success();
+    }
     if (gi->mInvulnerabilityTimer <= 0 && gi->mActionMode != 4) return;
 
     const bool isItem = hit.item != roles::CombatItem::None;
@@ -614,12 +656,14 @@ bool owns(fopAc_ac_c* actor) {
 }
 
 bool parry(fopAc_ac_c* attacker, daAlink_c* link) {
-    if (!tuning::get().combatTechniques || !owns(attacker) || !link || link->checkWolf() ||
+    if (!tuning::get().combatTechniques || !owns(attacker) || !link ||
+        (link->checkWolf() && !wolf_combat::in_lunge_counter_window(link)) ||
         !player::input_allowed()) {
         return false;
     }
     const uint64_t serial = attack_context::attack_serial();
     if (!serial) return false;
+    const float pScale = progression::medallions::posture_scale(link->checkWolf());
 
     switch (fopAcM_GetName(attacker)) {
     case fpcNm_E_SF_e: {
@@ -632,7 +676,7 @@ bool parry(fopAc_ac_c* attacker, daAlink_c* link) {
                                (sf->mAction == kSfDrawback || sf->mAction == kSfSmallDamage);
         if (!sf_attacking(sf->mAction) && !bashFirst) return false;
         entry.lastParry = serial;
-        const bool broken = entry.state.contact(serial, 45.0f, sf_resistance());
+        const bool broken = entry.state.contact(serial, 45.0f * pScale, sf_resistance());
         if (broken) sf_crumble(sf);
         else sf_drawback(sf);
         return true;
@@ -647,7 +691,7 @@ bool parry(fopAc_ac_c* attacker, daAlink_c* link) {
                                (kk->mActionMode == 5 || kk->mActionMode == 7);
         if (!kk_attacking(kk) && !bashFirst) return false;
         entry.lastParry = serial;
-        const bool broken = entry.state.contact(serial, 45.0f, kk_resistance());
+        const bool broken = entry.state.contact(serial, 45.0f * pScale, kk_resistance());
         if (broken) kk_break_stance(kk);
         else {
             kk->setActionMode(5, kk->field_0x67d == 0 ? 1 : 0);
@@ -665,7 +709,7 @@ bool parry(fopAc_ac_c* attacker, daAlink_c* link) {
                                gg->mSubAction == 3;
         if (!gg_attacking(gg) && !bashFirst) return false;
         entry.lastParry = serial;
-        entry.state.contact(serial, 50.0f, gg_resistance(gg));
+        entry.state.contact(serial, 50.0f * pScale, gg_resistance(gg));
         gg_break_or_stagger(gg);
         return true;
     }
@@ -679,7 +723,7 @@ bool parry(fopAc_ac_c* attacker, daAlink_c* link) {
                                gi->mActionMode == 4;
         if (!gi_attacking(gi) && !bashFirst) return false;
         entry.lastParry = serial;
-        const bool broken = entry.state.contact(serial, 45.0f, gi_resistance());
+        const bool broken = entry.state.contact(serial, 45.0f * pScale, gi_resistance());
         gi_stagger(gi, broken ? 0.65f : 0.80f);
         return true;
     }

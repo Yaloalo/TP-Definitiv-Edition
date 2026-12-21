@@ -194,8 +194,11 @@ public:
         std::sort(activeIndices.begin(), activeIndices.end(), [this](size_t lhsIdx, size_t rhsIdx) {
             const auto& a = m_entries[lhsIdx];
             const auto& b = m_entries[rhsIdx];
-            const bool aReserved = a.obs.inCommittedAttack || a.reservationTicks > 0;
-            const bool bReserved = b.obs.inCommittedAttack || b.reservationTicks > 0;
+            if (a.obs.inCommittedAttack != b.obs.inCommittedAttack) {
+                return a.obs.inCommittedAttack > b.obs.inCommittedAttack;
+            }
+            const bool aReserved = a.reservationTicks > 0;
+            const bool bReserved = b.reservationTicks > 0;
             if (aReserved != bReserved) return aReserved > bReserved;
             const bool aReady = a.cooldownTicks == 0 && a.obs.hasLineOfSight;
             const bool bReady = b.cooldownTicks == 0 && b.obs.hasLineOfSight;
@@ -205,6 +208,28 @@ public:
             if (aScore != bScore) return aScore > bScore;
             return a.obs.actorId < b.obs.actorId;
         });
+
+        // Revoke any excess uncommitted reservation tokens (e.g. if maxSimultaneousAttackers was
+        // lowered mid-encounter or another pack member entered an external committed attack).
+        int committedAttackers = 0;
+        for (size_t idx : activeIndices) {
+            if (m_entries[idx].obs.inCommittedAttack) {
+                ++committedAttackers;
+            }
+        }
+        int allowedPending = std::max(0, maxAttackers - committedAttackers);
+        activeAttackers = committedAttackers;
+        for (size_t idx : activeIndices) {
+            auto& e = m_entries[idx];
+            if (!e.obs.inCommittedAttack && e.reservationTicks > 0) {
+                if (allowedPending > 0) {
+                    --allowedPending;
+                    ++activeAttackers;
+                } else {
+                    e.reservationTicks = 0;
+                }
+            }
+        }
 
         int vanguardsAssigned = 0;
         int leftFlankers = 0;
@@ -310,7 +335,7 @@ public:
     int active_reservation_count() const {
         int total = 0;
         for (const auto& e : m_entries) {
-            if (e.obs.inCommittedAttack || e.reservationTicks > 0) ++total;
+            if (e.decision.hasAttackReservation) ++total;
         }
         return total;
     }

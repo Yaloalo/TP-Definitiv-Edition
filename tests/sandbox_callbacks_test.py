@@ -40,9 +40,11 @@ struct dSv_event_flag_c {
     static constexpr u16 F_0338 = 338, F_0339 = 339, F_0340 = 340, F_0341 = 341, F_0342 = 342, F_0343 = 343, F_0344 = 344;
     static constexpr u16 M_021 = 21, M_067 = 67, M_077 = 77;
 };
-constexpr int dStage_SaveTbl_LV4 = 4, dStage_SaveTbl_LV6 = 6, dStage_SaveTbl_LV9 = 9;
+constexpr int dStage_SaveTbl_LV4 = 4, dStage_SaveTbl_LV5 = 5, dStage_SaveTbl_LV6 = 6, dStage_SaveTbl_LV7 = 7, dStage_SaveTbl_LV8 = 8, dStage_SaveTbl_LV9 = 9;
 
 bool g_active = true, g_hasSave = true;
+int g_activeSaveTbl = -1;
+u8 g_transformStatus = 1;
 std::string g_stage = "F_SP108";
 int g_life = 20;
 u8 g_clothes = dItemNo_WEAR_CASUAL_e, g_sword = 0, g_shield = 0;
@@ -51,11 +53,23 @@ std::set<u16> g_events;
 std::string g_warpedStage;
 int g_warpedRoom = -1, g_warpedPoint = -1;
 
+struct {
+    struct {
+        struct { uint32_t mLastMode = 0x800000u; } restart;
+        auto& getRestart() { return restart; }
+    } info;
+} g_dComIfG_gameInfo;
+
 struct SaveData {
     struct StatusB { u8 mTransformLevelFlag = 0, mDarkClearLevelFlag = 0; } statusB;
     struct ItemMax { u8 mItemMax[8]{}; } itemMax;
     struct ItemRec { u8 mArrowNum = 0, mPachinkoNum = 0; } itemRec;
-    struct StageBit { bool middleBossCleared = true; void offStageBossEnemy2() { middleBossCleared = false; } } lv6Bit;
+    struct StageBit {
+        bool middleBossCleared = true, bossCleared = true, sw26 = true;
+        void offStageBossEnemy2() { middleBossCleared = false; }
+        void offStageBossEnemy() { bossCleared = false; }
+        void offSwitch(int sw) { if (sw == 26) sw26 = false; }
+    } lv6Bit;
     struct StageSave { StageBit* bit; StageBit& getBit() { return *bit; } } lv6Save{&lv6Bit};
     struct Player {
         SaveData* self;
@@ -68,6 +82,8 @@ struct SaveData {
 } g_save;
 
 SaveData* dComIfGs_getSaveData() { return g_hasSave ? &g_save : nullptr; }
+void* dComIfGp_getStageStagInfo() { return g_activeSaveTbl >= 0 ? &g_activeSaveTbl : nullptr; }
+int dStage_stagInfo_GetSaveTbl(void* p) { return *static_cast<int*>(p); }
 const char* dComIfGp_getStartStageName() { return g_stage.c_str(); }
 void dComIfGs_setItem(int s, u8 i) { g_slots[s] = i; }
 void dComIfGp_setItem(int s, u8 i) { g_slots[s] = i; }
@@ -99,6 +115,10 @@ void dComIfGs_setLife(u16 v) { g_life = v; }
 bool dComIfGp_isEnableNextStage() { return false; }
 int fopOvlpM_IsDoingReq() { return 0; }
 void dComIfGs_offStageMiddleBoss() { g_save.lv6Bit.middleBossCleared = false; }
+void dComIfGs_offStageBossEnemy() { g_save.lv6Bit.bossCleared = false; }
+void dComIfGs_offSwitch(int sw, int) { if (sw == 26) g_save.lv6Bit.sw26 = false; }
+void dComIfGs_setTransformStatus(u8 s) { g_transformStatus = s; }
+void dComIfGs_setTime(float) {}
 s8 g_initedDanStage = -1;
 bool g_ganonPhase4Sw = false;
 void dComIfGs_initDan(s8 st) { g_initedDanStage = st; }
@@ -110,6 +130,7 @@ bool is_active() { return g_active; }
 namespace progression {
 Model g_m;
 bool ready() { return g_active && g_hasSave; }
+bool ensure_session() { return ready(); }
 Model& model() { return g_m; }
 void persist() {}
 namespace growth { bool ensure() { g_m.migrate_growth(15); return true; } }
@@ -130,6 +151,7 @@ struct ArenaPreset { const char* label; const char* help; const char* stage; s16
             "refill_all_resources",
             "grant_two_blessings",
             "grant_economy_and_relics",
+            "active_save_tbl",
             "warp_to_arena",
         ]
     )
@@ -171,12 +193,26 @@ int main() {
     grant_economy_and_relics(nullptr, nullptr);
     assert(remaster::progression::g_m.rareRupees >= 300 && remaster::progression::g_m.relics[0] >= 12);
 
+    g_transformStatus = 1;
+    g_dComIfG_gameInfo.info.restart.mLastMode = 0x800000u;
     warp_to_arena(nullptr, &testArena);
     assert(g_warpedStage == "D_MN06B" && g_warpedRoom == 51 && g_warpedPoint == 0 && !g_save.lv6Bit.middleBossCleared);
+    assert(g_transformStatus == 0 && (g_dComIfG_gameInfo.info.restart.mLastMode & 0x800000u) == 0);
 
-    ArenaPreset ganonArena{"Ganon", "Help", "D_MN09B", 0, 0};
+    ArenaPreset deathSwordArena{"Death Sword", "Help", "D_MN10B", 0, 51};
+    g_save.lv6Bit.middleBossCleared = true;
+    g_save.lv6Bit.sw26 = true;
+    warp_to_arena(nullptr, &deathSwordArena);
+    assert(g_warpedStage == "D_MN10B" && !g_save.lv6Bit.middleBossCleared && !g_save.lv6Bit.sw26);
+
+    ArenaPreset zantArena{"Zant", "Help", "D_MN08D", 0, 60};
+    g_save.lv6Bit.bossCleared = true;
+    warp_to_arena(nullptr, &zantArena);
+    assert(g_warpedStage == "D_MN08D" && g_warpedRoom == 60 && !g_save.lv6Bit.bossCleared);
+
+    ArenaPreset ganonArena{"Ganon", "Help", "D_MN09B", 1, 0};
     warp_to_arena(nullptr, &ganonArena);
-    assert(g_warpedStage == "D_MN09B" && g_initedDanStage == dStage_SaveTbl_LV9 && g_ganonPhase4Sw);
+    assert(g_warpedStage == "D_MN09B" && g_warpedPoint == 1 && g_initedDanStage == dStage_SaveTbl_LV9 && g_ganonPhase4Sw);
 }
 """
 )

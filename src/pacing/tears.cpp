@@ -11,6 +11,7 @@
 #include "d/d_com_inf_game.h"
 #include "d/d_meter2.h"
 #include "d/d_meter2_draw.h"
+#include "d/d_meter2_info.h"
 #include "d/d_pane_class.h"
 #include "d/d_s_play.h"
 #include "d/d_save.h"
@@ -22,7 +23,9 @@ namespace {
 
 DEFINE_HOOK(&daObjDrop_c::modeParentWait, ParentWait);
 DEFINE_HOOK(&daObjDrop_c::modeWait, DropWait);
+DEFINE_HOOK(&daObjDrop_c::modeNoParent, DropNoParent);
 DEFINE_HOOK(&daE_YM_c::bckSet, InsectAnimation);
+DEFINE_HOOK(&daE_YM_c::execute, InsectExecute);
 DEFINE_HOOK(&dSv_light_drop_c::onLightDropGetFlag, VesselAcquire);
 DEFINE_HOOK(&daObjDrop_c::create, DropCreate);
 DEFINE_HOOK(&daE_YM_c::create, InsectCreate);
@@ -100,6 +103,19 @@ void on_stage_tbox(u8 saveTbl, u8 tbox) {
     dComIfGs_getSaveData()->getSave(saveTbl).getBit().onTbox(tbox);
 }
 
+void sync_meter_light_drop(u8 area, u8 count) {
+    if (area != dComIfGp_getStartStageDarkArea()) return;
+    if (dMeter2_c* meter = dMeter2Info_getMeterClass()) {
+        meter->mLightDropNum = count;
+        if (meter->mpMeterDraw) {
+            meter->mpMeterDraw->drawLightDrop(
+                count, dComIfGp_getNeedLightDropNum(),
+                meter->mVesselPosX, meter->mVesselPosY,
+                meter->mVesselScale, meter->mVesselAlpha, 0);
+        }
+    }
+}
+
 void reconcile_eight_tear_vessel(u8 area) {
     if (!eight_tears_enabled() || area > 2) return;
     if (!dComIfGs_isLightDropGetFlag(area) || dComIfGs_isDarkClearLV(area)) return;
@@ -120,7 +136,50 @@ void reconcile_eight_tear_vessel(u8 area) {
     }
     if (count != dComIfGs_getLightDropNum(area)) {
         dComIfGs_setLightDropNum(area, count);
+        sync_meter_light_drop(area, count);
     }
+}
+
+bool is_premarked_filler_insect(u8 area, u8 saveTbl, u8 sw) {
+    const FillerTear* table = filler_table_for(area);
+    if (!table) return false;
+    for (int i = 0; i < 8; ++i) {
+        if (table[i].saveTbl == saveTbl && table[i].sw == sw &&
+            dComIfGs_isStageTbox(table[i].saveTbl, table[i].tbox)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+HookAction before_insect_execute(ModContext*, void* args, void* result, void*) {
+    if (!eight_tears_enabled()) return HOOK_CONTINUE;
+    auto* ym = mods::arg<daE_YM_c*>(args, 0);
+    auto* stag = dComIfGp_getStageStagInfo();
+    const u8 area = dComIfGp_getStartStageDarkArea();
+    if (!ym || !stag || area > 2 || ym->mAction == daE_YM_c::ACT_DOWN ||
+        !dComIfGs_isLightDropGetFlag(area) || dComIfGs_isDarkClearLV(area)) {
+        return HOOK_CONTINUE;
+    }
+    const u8 curSaveTbl = static_cast<u8>(dStage_stagInfo_GetSaveTbl(stag));
+    if (is_premarked_filler_insect(area, curSaveTbl, ym->getSwitchBit())) {
+        fopAcM_delete(ym);
+        if (result) *static_cast<int*>(result) = 1;
+        return HOOK_SKIP_ORIGINAL;
+    }
+    return HOOK_CONTINUE;
+}
+
+HookAction before_modeNoParent(ModContext*, void* args, void* result, void*) {
+    if (!eight_tears_enabled()) return HOOK_CONTINUE;
+    auto* drop = mods::arg<daObjDrop_c*>(args, 0);
+    if (drop && dComIfGs_isTbox(drop->getSave())) {
+        drop->removeBodyEffect();
+        fopAcM_delete(drop);
+        if (result) *static_cast<int*>(result) = 1;
+        return HOOK_SKIP_ORIGINAL;
+    }
+    return HOOK_CONTINUE;
 }
 
 void after_vessel_acquire(ModContext*, void* args, void*, void*) {
@@ -136,8 +195,17 @@ HookAction before_tear_actor_create(ModContext*, void*, void*, void*) {
 }
 
 HookAction before_meter_move_light_drop(ModContext*, void*, void*, void*) {
-    if (eight_tears_enabled()) {
-        reconcile_eight_tear_vessel(dComIfGp_getStartStageDarkArea());
+    static bool s_lastEightTears = true;
+    const bool nowEnabled = eight_tears_enabled();
+    const u8 area = dComIfGp_getStartStageDarkArea();
+    if (nowEnabled) {
+        reconcile_eight_tear_vessel(area);
+    }
+    if (nowEnabled != s_lastEightTears) {
+        s_lastEightTears = nowEnabled;
+        if (area <= 2) {
+            sync_meter_light_drop(area, dComIfGs_getLightDropNum(area));
+        }
     }
     return HOOK_CONTINUE;
 }
@@ -150,6 +218,10 @@ HookAction before_draw_light_drop(ModContext*, void* args, void*, void*) {
     }
     auto& num = mods::arg_ref<u8>(args, 1);
     num = visual_beads_for(num);
+    if (num == 0) {
+        // Prevent drawLightDrop(0, ..., param_6=1) from indexing field_0x620[2] outside field_0x62c[0..15]!
+        mods::arg_ref<u8>(args, 7) = 0;
+    }
     return HOOK_CONTINUE;
 }
 
@@ -489,7 +561,9 @@ HookAction insect_before(ModContext*, void* args, void*, void*) {
 ModResult install() {
  auto r=mods::hook::add_pre<ParentWait>(before_modeParentWait);
  if(r==MOD_OK) r=mods::hook::add_pre<DropWait>(before_modeWait);
+ if(r==MOD_OK) r=mods::hook::add_pre<DropNoParent>(before_modeNoParent);
  if(r==MOD_OK) r=mods::hook::add_pre<InsectAnimation>(insect_before);
+ if(r==MOD_OK) r=mods::hook::add_pre<InsectExecute>(before_insect_execute);
  if(r==MOD_OK) r=mods::hook::add_post<VesselAcquire>(after_vessel_acquire);
  if(r==MOD_OK) r=mods::hook::add_pre<DropCreate>(before_tear_actor_create);
  if(r==MOD_OK) r=mods::hook::add_pre<InsectCreate>(before_tear_actor_create);

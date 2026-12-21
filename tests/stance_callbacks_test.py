@@ -77,6 +77,20 @@ namespace remaster {
  namespace tuning{struct Values{bool hiddenStance=true,combatTechniques=true;int bokoblinStance=55;}v;auto& get(){return v;}}
  namespace combat::techniques{enum class Attack{Ordinary,Heavy,GuardCounter};Attack attack=Attack::Ordinary;uint64_t serial=1;
  Attack current_attack(daAlink_c*){return attack;}uint64_t attack_serial(){return serial;}}
+ namespace progression::medallions{float posture_scale(bool){return 1.0f;}}
+ namespace combat::wolf_combat{bool is_wolf_latch_active(const daAlink_c*){return false;}bool valid_wolf_melee_collider(const daAlink_c*,dCcD_GObjInf*){return false;}bool in_lunge_counter_window(const daAlink_c*){return false;}void on_lunge_counter_success(){}}
+ namespace combat::attack_context{
+ float melee_impact_for(daAlink_c* l){
+  using techniques::Attack;
+  switch(techniques::current_attack(l)){case Attack::Heavy:return 35;case Attack::GuardCounter:return 40;default:break;}
+  switch(l->getCutType()){case daPy_py_c::CUT_TYPE_DOWN:return 0;case daPy_py_c::CUT_TYPE_GUARD_ATTACK:return 10;
+  case daPy_py_c::CUT_TYPE_HEAD_JUMP:return 40;case daPy_py_c::CUT_TYPE_TWIRL:return 28;
+  case daPy_py_c::CUT_TYPE_MORTAL_DRAW_A:case daPy_py_c::CUT_TYPE_MORTAL_DRAW_B:return 35;
+  case daPy_py_c::CUT_TYPE_LARGE_JUMP_INIT:return 15;case daPy_py_c::CUT_TYPE_LARGE_JUMP:
+  case daPy_py_c::CUT_TYPE_LARGE_JUMP_FINISH:return 40;case daPy_py_c::CUT_TYPE_JUMP:return 25;
+  case daPy_py_c::CUT_TYPE_LARGE_TURN_LEFT:case daPy_py_c::CUT_TYPE_LARGE_TURN_RIGHT:return 25;
+  case daPy_py_c::CUT_TYPE_TURN_LEFT:case daPy_py_c::CUT_TYPE_TURN_RIGHT:return 18;default:return 10;}
+ }}
  namespace ai::director{void notify_deleted(const fopAc_ac_c*){}}
  namespace combat::item_roles{void notify_deleted(const fopAc_ac_c*){}void tick(){}void reset(){}}
  namespace combat::stance {

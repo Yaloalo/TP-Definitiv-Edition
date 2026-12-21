@@ -91,6 +91,9 @@ struct Values {
     bool combatTechniques = true;
     bool hiddenStance = true;
     bool bossDuels = true;
+    bool activeTempleBosses = true;
+    bool wolfCombatOverhaul = true;
+    bool hyruleFieldNightElites = true;
     bool combatItemRoles = true;
     bool armorRoles = true;
     int64_t bokoblinStance = 55, lizalfosStance = 65, dynalfosStance = 85, darknutStance = 100;
@@ -137,6 +140,7 @@ struct Values {
     bool merchantRewards = true;
     bool economyDialogue = true;
     bool magicWard = true;
+    bool relicMedallions = true;
     int64_t wardRecoveryDelayMs = 12000, wardRecoveryIntervalMs = 6000;
 
     // --- Debug ---

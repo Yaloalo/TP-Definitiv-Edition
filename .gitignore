@@ -1,6 +1,7 @@
 /build*/
 /cmake-build-*/
 /dusklight/
+/formal/.lake/
 __pycache__/
 *.pyc
 .idea/

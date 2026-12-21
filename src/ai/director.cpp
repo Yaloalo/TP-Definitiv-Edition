@@ -396,7 +396,8 @@ HookAction chilfos_action_pre(ModContext*, void* args, void*, void*) {
     obs.relativeAngleToPlayer =
         static_cast<int16_t>(fopAcM_searchPlayerAngleY(kk) - kk->shape_angle.y);
     obs.alive = kk->health > 1 && kk->mActionMode < 10;
-    obs.alert = kk->mActionMode >= 2 && kk->mActionMode <= 8;
+    obs.alert = (kk->mActionMode == 0 && obs.distanceToPlayer <= profiles::kChilfos.engageRange) ||
+                (kk->mActionMode >= 2 && kk->mActionMode <= 8);
     obs.hasLineOfSight = line_of_sight(kk);
     obs.inCommittedAttack = kk->mActionMode == 8 || (kk->mActionMode == 3 && kk->mMoveMode <= 2);
     obs.inDamageOrDown = kk->mActionMode == 5 || kk->mActionMode == 7 ||
@@ -407,13 +408,18 @@ HookAction chilfos_action_pre(ModContext*, void* args, void*, void*) {
     const Decision d = g_model.decision_for(obs.actorId, obs.generation);
 
     if (kk->mActionMode == 0 && kk->mMoveMode == 1) {
-        if (!d.hasAttackReservation) {
+        if (!d.hasAttackReservation && d.intent != Intent::NativeFallback) {
             kk->field_0x672 = std::max<s16>(kk->field_0x672, 15);
         } else if (d.intent == Intent::PunishHeal) {
             kk->field_0x672 = 0;
         } else if (d.intent == Intent::Attack && kk->field_0x672 > 10) {
             kk->field_0x672 = 10;
         }
+    } else if (kk->mActionMode == 2 && kk->mMoveMode == 1 &&
+               !d.hasAttackReservation && d.intent != Intent::NativeFallback &&
+               obs.hasLineOfSight && obs.distanceToPlayer <= 1500.0f) {
+        kk->setActionMode(0, 0);
+        kk->field_0x672 = 15;
     }
     return HOOK_CONTINUE;
 }
@@ -449,6 +455,11 @@ HookAction aeralfos_action_pre(ModContext*, void* args, void*, void*) {
         } else if (d.intent == Intent::Attack && gg->mTimers[0] > 12) {
             gg->mTimers[0] = 12;
         }
+    } else if (gg->mAction == 1 && gg->mSubAction == 1 &&
+               !d.hasAttackReservation && d.intent != Intent::NativeFallback &&
+               obs.distanceToPlayer < 340.0f) {
+        gg->mMode = 3;
+        gg->mTimers[0] = std::max<s16>(gg->mTimers[0], 15);
     }
     return HOOK_CONTINUE;
 }

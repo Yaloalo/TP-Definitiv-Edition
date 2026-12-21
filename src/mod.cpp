@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include <cstring>
 #include <fmt/format.h>
 
@@ -10,10 +11,14 @@
 #include "combat/manual_shield.hpp"
 #include "combat/enemy_slow_motion.hpp"
 #include "combat/boss_hard_mode.hpp"
+#include "combat/temple_bosses.hpp"
+#include "combat/field_elites.hpp"
 #include "combat/stamina.hpp"
 #include "combat/techniques.hpp"
 #include "combat/stance.hpp"
+#include "combat/wolf_combat.hpp"
 #include "core/difficulty.hpp"
+#include "debug/auto_playtest.hpp"
 #include "debug/sandbox.hpp"
 #include "core/player.hpp"
 #include "core/tuning.hpp"
@@ -46,6 +51,7 @@
 #include "services.hpp"
 #include "progression/rewards.hpp"
 #include "progression/growth.hpp"
+#include "progression/medallions.hpp"
 #include "progression/pause.hpp"
 #include "progression/spring.hpp"
 #include "progression/collections.hpp"
@@ -104,6 +110,9 @@ void reset_runtime_state() {
     ai::director::reset();
     combat::ward::reset();
     combat::techniques::reset();
+    combat::wolf_combat::reset();
+    combat::temple_bosses::reset();
+    combat::field_elites::reset();
     combat::enemies::reset_enemy_slow_motion();
     combat::enemies::reset_boss_hard_mode();
 }
@@ -169,6 +178,8 @@ constexpr Installer kInstallers[] = {
     {combat::manual_shield::install, "manual shield"},
     {combat::enemies::initialize_enemy_slow_motion, "enemy timing"},
     {combat::enemies::install_boss_hard_mode_hooks, "boss hard mode"},
+    {combat::temple_bosses::install, "active temple boss mechanics"},
+    {combat::field_elites::install, "Hyrule Field night elite patrols"},
     {movement::sprint::install, "sprint"},
     {movement::responsiveness::install, "turning and pivots"},
     {movement::crawl::install, "crawl speed"},
@@ -188,6 +199,7 @@ constexpr Installer kInstallers[] = {
     {hud::damage_feedback::install, "damage feedback"},
     {items::unrestricted::install, "unrestricted items"},
     {items::spinner_rod::install, "overworld Spinner and Dominion Rod roles"},
+    {debug::auto_playtest::install, "opt-in automated live playtest runner"},
     {items::quick_swap::install, "live tunic and loadout quick-swap"},
     {presentation::controller_ui::install, "controller UI"},
     {presentation::compass::install, "compass"},
@@ -224,7 +236,9 @@ ModResult build_pacing_tab(ModContext*, UiWindowHandle, UiElementHandle left, Ui
 }
 
 ModResult build_economy_tab(ModContext*, UiWindowHandle, UiElementHandle left, UiElementHandle, void*, ModError*) {
-    return tuning::build_group_controls(left, tuning::Group::HealingAndEconomy);
+    ModResult r = progression::medallions::build_controls(left);
+    if (r == MOD_OK) r = tuning::build_group_controls(left, tuning::Group::HealingAndEconomy);
+    return r;
 }
 
 ModResult build_hud_tab(ModContext*, UiWindowHandle, UiElementHandle left, UiElementHandle, void*, ModError*) {
@@ -256,10 +270,10 @@ void open_settings_window(ModContext*, void*) {
     static constexpr UiTabDesc kTabs[] = {
         {sizeof(UiTabDesc), "Combat", build_combat_tab, nullptr, nullptr},
         {sizeof(UiTabDesc), "Movement", build_movement_tab, nullptr, nullptr},
-        {sizeof(UiTabDesc), "Pacing & Camera", build_pacing_tab, nullptr, nullptr},
-        {sizeof(UiTabDesc), "Healing & Economy", build_economy_tab, nullptr, nullptr},
-        {sizeof(UiTabDesc), "HUD & Compass", build_hud_tab, nullptr, nullptr},
-        {sizeof(UiTabDesc), "Graphics & Input", build_input_tab, nullptr, nullptr},
+        {sizeof(UiTabDesc), "Pacing", build_pacing_tab, nullptr, nullptr},
+        {sizeof(UiTabDesc), "Economy", build_economy_tab, nullptr, nullptr},
+        {sizeof(UiTabDesc), "HUD", build_hud_tab, nullptr, nullptr},
+        {sizeof(UiTabDesc), "Graphics", build_input_tab, nullptr, nullptr},
         {sizeof(UiTabDesc), "Playtest", build_playtest_tab, nullptr, nullptr},
     };
     UiWindowDesc window = UI_WINDOW_DESC_INIT;
@@ -290,6 +304,7 @@ ModResult build_panel(ModContext*, UiElementHandle panel, void*, ModError*) {
     }
 
     ModResult result = healing::build_controls(panel);
+    if (result == MOD_OK) result = progression::medallions::build_controls(panel);
     if (result == MOD_OK) result = economy::merchants::build_controls(panel);
     if (result == MOD_OK) result = tuning::build_quick_toggles(panel);
     return result;
@@ -315,6 +330,17 @@ ModResult update_panel(ModContext*, void*, ModError*) {
 
 bool is_active() {
     return g_active;
+}
+
+void open_settings_for_playtest() {
+    open_settings_window(mod_ctx, nullptr);
+}
+
+void close_settings_for_playtest() {
+    if (g_settingsWindow != 0) {
+        svc_ui->window_close(mod_ctx, g_settingsWindow);
+        g_settingsWindow = 0;
+    }
 }
 
 }  // namespace remaster
@@ -348,9 +374,13 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
     if (ModResult result = svc_game_mode->register_game_mode(mod_ctx, &kGameMode); result != MOD_OK) {
         return mods::set_error(error, result, "failed to register game mode");
     }
+    if (const char* autoPt = std::getenv("TP_REMASTER_AUTO_PLAYTEST");
+        autoPt != nullptr && std::strcmp(autoPt, "1") == 0) {
+        on_activated(nullptr, nullptr);
+    }
     // After a hot-reload from the Mods window while already in a loaded save stage, recover state.
     bool active = false;
-    if (svc_game_mode->is_active(mod_ctx, kGameModeId, &active) == MOD_OK) {
+    if (!g_active && svc_game_mode->is_active(mod_ctx, kGameModeId, &active) == MOD_OK) {
         g_active = active;
         const char* stage = dComIfGp_getStartStageName();
         if (active && stage != nullptr && stage[0] != '\0' && std::strcmp(stage, "F_SP102") != 0) {
@@ -366,6 +396,7 @@ MOD_EXPORT ModResult mod_update(ModError*) {
     if (!remaster::is_active()) {
         return MOD_OK;
     }
+    remaster::debug::auto_playtest::tick_frame();
     remaster::progression::spring::tick();
     remaster::economy::rare::tick();
     remaster::progression::collections::tick();

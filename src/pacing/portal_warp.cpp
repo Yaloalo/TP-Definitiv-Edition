@@ -26,7 +26,8 @@ bool can_human_portal_warp(daAlink_c* link) {
         return false;
     }
     auto* midna = static_cast<daMidna_c*>(daPy_py_c::getMidnaActor());
-    if (!midna || !midna->checkMetamorphoseEnableBase() || midna->checkPortalObjRide()) {
+    if (!link->checkMidnaRide() || !midna || !midna->checkMetamorphoseEnableBase() ||
+        midna->checkPortalObjRide()) {
         // Object-transport warps (Kakariko/Eldin bridges, Volcano rock, Sky Cannon) stay native.
         return false;
     }
@@ -70,6 +71,7 @@ HookAction before_check_warp_start(ModContext*, void* args, void*, void*) {
 HookAction before_skip_portal_obj_warp(ModContext*, void* args, void*, void*) {
     auto* link = mods::arg<daAlink_c*>(args, 0);
     if (!is_active() || !tuning::get().humanPortalWarp || !link || link->checkWolf() ||
+        !link->checkMidnaRide() || dComIfGp_TargetWarpPt_get() != 0xFF ||
         link->checkNoResetFlg3(daAlink_c::FLG3_WARP_OBJ_DEMO)) {
         return HOOK_CONTINUE;
     }

@@ -1,0 +1,6 @@
+name = "OverhaulProofs"
+version = "0.20.0"
+defaultTargets = ["OverhaulProofs"]
+
+[[lean_lib]]
+name = "OverhaulProofs"

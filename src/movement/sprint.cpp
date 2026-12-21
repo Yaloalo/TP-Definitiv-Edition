@@ -11,6 +11,7 @@
 #include "d/d_com_inf_game.h"
 #include "m_Do/m_Do_controller_pad.h"
 #include "services.hpp"
+#include "progression/medallions.hpp"
 #include "progression/treasures.hpp"
 
 namespace remaster::movement::sprint {
@@ -221,7 +222,9 @@ void tick(daAlink_c* link) {
         return;
     }
     const tuning::Values& values = tuning::get();
-    const float drain = static_cast<float>(values.sprintCostPerSecond) * kTickSeconds * progression::treasures::sprint_cost_scale();
+    const float drain = static_cast<float>(values.sprintCostPerSecond) * kTickSeconds *
+                        progression::treasures::sprint_cost_scale() *
+                        progression::medallions::dodge_sprint_cost_scale();
 
     if (g_running) {
         const bool stop = !enabled() || mDoCPd_c::getHoldA(PAD_1) == 0 || link->checkEventRun() ||

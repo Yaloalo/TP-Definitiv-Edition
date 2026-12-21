@@ -128,6 +128,14 @@ ModResult register_text(const char* text, MessageId* id) {
 }
 Model& model() { return g_model; }
 bool ready() { return g_ready; }
+bool ensure_session() {
+    if (g_ready) return true;
+    if (!is_active()) return false;
+    g_ready = true;
+    g_model = {};
+    g_model.refill(tuning::get().flaskStartingCharges, tuning::get().flaskMaximumCharges);
+    return true;
+}
 int stamina_bonus() { return is_active() && g_ready ? g_model.stamina_bonus() : 0; }
 void unload() {
     g_ready = false;
@@ -136,7 +144,8 @@ void unload() {
 void persist() {
     if (!is_active() || !g_ready) return;
     const auto bytes = encode(g_model);
-    if (svc_save->set_blob(mod_ctx, "progression-v1", bytes.data(), bytes.size()) != MOD_OK)
+    const auto res = svc_save->set_blob(mod_ctx, "progression-v1", bytes.data(), bytes.size());
+    if (res != MOD_OK && res != MOD_UNAVAILABLE)
         mods::log::warn("Could not update Definitive Edition save progress");
 }
 void load() {

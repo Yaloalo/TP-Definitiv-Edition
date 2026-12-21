@@ -90,13 +90,14 @@ struct daAlink_c{enum{FLG0_SWIM_UP=1,MODE_PLAYER_FLY=2,MODE_UNK_1000=0x1000};
  bool checkEventRun(){return event;}bool checkStageName(const char*){return stage;}bool checkNoResetFlg0(int){return swimUp;}
  bool checkModeFlg(int n){return n==MODE_PLAYER_FLY?fly:true;}bool checkMagneBootsOn(){return magnet;}
  bool checkMidnaRide(){return riding;}bool checkWolf(){return wolf;}void procCoMetamorphoseInit(){++transformations;}};
+namespace remaster::combat::wolf_combat{int calls=0;bool handled=false;bool try_twilight_flash(daAlink_c*,bool){++calls;return handled;}}
 '''+constants+'\nnamespace remaster::movement::quality{\n'+function(quality, 'transform_before')+r'''
 }
 int main(){using namespace remaster;daAlink_c link;auto* p=&link;void* args[]={&p};
  // Input must never set the story unlock bit, or bypass it before the Master Sword milestone.
- assert(movement::quality::transform_before(nullptr,args,nullptr,nullptr)==HOOK_SKIP_ORIGINAL&&link.transformations==0&&eventBits.empty());
+ assert(movement::quality::transform_before(nullptr,args,nullptr,nullptr)==HOOK_SKIP_ORIGINAL&&link.transformations==0&&combat::wolf_combat::calls==0&&eventBits.empty());
  eventBits.insert(dSv_event_flag_c::M_077);const auto flags=eventBits;
- movement::quality::transform_before(nullptr,args,nullptr,nullptr);assert(link.transformations==1&&eventBits==flags);
+ movement::quality::transform_before(nullptr,args,nullptr,nullptr);assert(link.transformations==1&&combat::wolf_combat::calls==1&&eventBits==flags);
  link.wolf=true;movement::quality::transform_before(nullptr,args,nullptr,nullptr);assert(link.transformations==2&&eventBits==flags);
  for(int gate=0;gate<10;++gate){link.transformations=0;link.event=gate==0;link.stage=gate==1;draw.alpha=gate==2?0:1;
  link.mEquipItem=gate==3?dItemNo_IRONBALL_e:0;link.swimUp=gate!=4;midna.enabled=gate!=5;

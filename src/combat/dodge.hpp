@@ -21,4 +21,7 @@ void tick(daAlink_c* link);
 // recorded on the hurt cylinders while a dodge window is active.
 void before_damage_check(daAlink_c* link);
 
+// Grants silent hurtbox invulnerability frames (used by Wolf Lunge Counters & Twilight Flash).
+void grant_invincibility(int ticks);
+
 }  // namespace remaster::combat::dodge

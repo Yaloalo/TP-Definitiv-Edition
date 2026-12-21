@@ -4,6 +4,7 @@
 
 #include <algorithm>
 
+#include "combat/wolf_combat.hpp"
 #include "core/hooks.hpp"
 #include "core/tuning.hpp"
 #include "d/actor/d_a_alink.h"
@@ -98,6 +99,9 @@ HookAction transform_before(ModContext*, void* args, void*, void*) {
     if (!tuning::get().quickTransform) return HOOK_SKIP_ORIGINAL;
     auto* link = mods::arg<daAlink_c*>(args, 0);
     if (!link || !dComIfGs_isEventBit(dSv_event_flag_c::M_077)) return HOOK_SKIP_ORIGINAL;
+    if (combat::wolf_combat::try_twilight_flash(link, true)) {
+        return HOOK_SKIP_ORIGINAL;
+    }
     auto* meter = dMeter2Info_getMeterClass();
     auto* midna = daPy_py_c::getMidnaActor();
     if (!meter || !meter->getMeterDrawPtr() || !midna || link->checkEventRun() ||
@@ -123,6 +127,14 @@ void boots_equip_after(ModContext*, void* args, void* result, void*) {
     link->mUnderFrameCtrl[0].setRate(link->mUnderFrameCtrl[0].getRate() * 1.75f);
 }
 
+bool has_non_boot_heavy_penalty(daAlink_c* link) {
+    return link->mSinkShapeOffset < -30.0f ||
+           link->checkIronBallWaitAnime() ||
+           link->checkIronBallAnime() ||
+           link->checkMagicArmorHeavy() ||
+           link->checkNoResetFlg0(daAlink_c::FLG0_HEAVY_STATE) != 0;
+}
+
 void boots_move_anime_after(ModContext*, void* args, void* result, void*) {
     if (!is_active() || !tuning::get().fastIronBoots || !result || !*static_cast<BOOL*>(result)) {
         return;
@@ -130,7 +142,7 @@ void boots_move_anime_after(ModContext*, void* args, void* result, void*) {
     auto* link = mods::arg<daAlink_c*>(args, 0);
     const int mode = mods::arg<int>(args, 1);
     if (mode != 1 || !link || link->checkEventRun() || !link->checkEquipHeavyBoots() ||
-        link->checkDkCaught2Anime() || link->checkIronBallWaitAnime()) {
+        link->checkDkCaught2Anime() || has_non_boot_heavy_penalty(link)) {
         return;
     }
     *static_cast<BOOL*>(result) = FALSE;
@@ -140,7 +152,7 @@ void stick_data_after(ModContext*, void* args, void*, void*) {
     if (!is_active() || !tuning::get().fastIronBoots) return;
     auto* link = mods::arg<daAlink_c*>(args, 0);
     if (!link || link->checkEventRun() || !link->checkEquipHeavyBoots() ||
-        link->checkIronBallWaitAnime()) {
+        has_non_boot_heavy_penalty(link)) {
         return;
     }
     if (link->mHeavySpeedMultiplier > 0.01f && link->mHeavySpeedMultiplier < 1.0f) {
