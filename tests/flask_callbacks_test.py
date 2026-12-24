@@ -65,6 +65,8 @@ int dComIfGs_getSelectItemIndex(int){return selectedSlot;} int dComIfGs_getLife(
 bool dComIfGp_event_runCheck(){return event;}
 u8 bottles[4]={0xff,0xff,0xff,0xff}; int bottleWrites=0;
 u8 dComIfGs_getItem(int i,bool){return bottles[i-11];}
+int itemCtCalls=0;
+#define fopAcM_ct(ptr, cls) (++itemCtCalls)
 namespace remaster::resources::ammo {int hits=0;void damage_received(){++hits;}void death(){}bool enabled(){return false;}bool removes_pickup(int i){return false;}}
 namespace remaster::healing::snowpeak {bool special=false;bool allows_spawn(){return special;}bool allows_actor(daItem_c*){return special;}bool allows_grant(){return special;}}
 namespace remaster::combat::ward {void death(){}bool visual_rupees(uint16_t&){return false;}}
@@ -127,7 +129,8 @@ int main(){
  bit=10; assert(drop_pre(nullptr,dropArgs,&drop,nullptr)==HOOK_SKIP_ORIGINAL);
  bit=130; assert(drop_pre(nullptr,dropArgs,&drop,nullptr)==HOOK_CONTINUE);
  daItem_c field{0,10}; auto* fieldPtr=&field; void* fieldArgs[]={&fieldPtr};
- assert(field_item_pre(nullptr,fieldArgs,&result,nullptr)==HOOK_SKIP_ORIGINAL && result==cPhs_ERROR_e);
+ itemCtCalls=0;
+ assert(field_item_pre(nullptr,fieldArgs,&result,nullptr)==HOOK_SKIP_ORIGINAL && result==cPhs_ERROR_e && itemCtCalls==1);
  field.item=0x21; assert(field_item_pre(nullptr,fieldArgs,&result,nullptr)==HOOK_CONTINUE);
  field.item=0x22; assert(field_item_pre(nullptr,fieldArgs,&result,nullptr)==HOOK_CONTINUE);
  field.item=1; assert(field_item_pre(nullptr,fieldArgs,&result,nullptr)==HOOK_SKIP_ORIGINAL);

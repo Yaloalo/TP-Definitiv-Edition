@@ -209,6 +209,9 @@ HookAction field_item_pre(ModContext*, void* args, void* result, void*) {
     // Only true permanent stage coins/ammo (bit 128..159) convert via ItemService during create().
     if (((item >= 1 && item <= 7) || resources::ammo::removes_pickup(item)) &&
         progression::treasures::persistent_item_bit(daItem_prm::getItemBitNo(actor))) return HOOK_CONTINUE;
+    // Construct daItem_c (and its mSound vtable) before returning cPhs_ERROR_e, because
+    // daItem_c::_daItem_delete() calls mSound.deleteObject() unconditionally!
+    fopAcM_ct(actor, daItem_c);
     *static_cast<int*>(result) = cPhs_ERROR_e; return HOOK_SKIP_ORIGINAL;
 }
 
