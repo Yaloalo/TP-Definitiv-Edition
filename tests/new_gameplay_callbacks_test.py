@@ -297,8 +297,9 @@ int main(){using namespace remaster;using namespace economy::merchants;
  inventory[SLOT_5]=dItemNo_HAWK_EYE_e;ItemGiveInfo hawkeye{"quest:bow_hawkeye",dItemNo_HAWK_EYE_e};on_give(&hawkeye);
  assert(progression::state.claimed.contains("quest:bow_hawkeye")&&!g_pending.contains("quest:bow_hawkeye"));
  firstBits.clear();reset();tick();assert(g_pending.empty());
- ItemGiveInfo sera{"sera_reward",dItemNo_HALF_MILK_BOTTLE_e};on_give(&sera);tick();assert(g_pending.contains("quest:sera_slingshot")&&!progression::state.claimed.contains("quest:sera_slingshot"));
+ ItemGiveInfo sera{"sera_reward",0x65};on_give(&sera);tick();assert(g_pending.contains("quest:sera_slingshot")&&!progression::state.claimed.contains("quest:sera_slingshot"));
  reset();tick();assert(g_pending.contains("quest:sera_slingshot")); // interrupted queue/load remains eligible
+ progression::state={};reset();eventBits.insert(0x1408);tick();assert(g_pending.contains("quest:sera_slingshot")); // 0x1408 fallback even without HALF_MILK_BOTTLE first-bit
  ItemGiveInfo slingshot{"quest:sera_slingshot",dItemNo_PACHINKO_e};inventory[SLOT_23]=dItemNo_PACHINKO_e;on_give(&slingshot);assert(eventBits.contains(0x4902));
  crystals.insert(1);tick();assert(g_pending.contains("quest:fyrus_bomb_bag"));
  reset();inventory[SLOT_15]=0x70;inventory[SLOT_15+1]=0x70;inventory[SLOT_15+2]=0x70;clothes.insert(1);crystals.insert(2);tick();

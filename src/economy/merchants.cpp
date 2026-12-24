@@ -206,7 +206,7 @@ void tick() {
         if (dComIfGs_isItemFirstBit(dItemNo_BOW_e) && dComIfGs_getItem(SLOT_5, false) != dItemNo_HAWK_EYE_e)
             queue("quest:bow_hawkeye", dItemNo_HAWK_EYE_e);
         const bool catHelped = model.claimed.contains("quest:sera_helped") ||
-            (dComIfGs_isEventBit(0x1408) && dComIfGs_isItemFirstBit(dItemNo_HALF_MILK_BOTTLE_e));
+            dComIfGs_isEventBit(0x1408);
         if (catHelped && dComIfGs_getItem(SLOT_23, false) != dItemNo_PACHINKO_e) queue("quest:sera_slingshot", dItemNo_PACHINKO_e);
         bool bag = false, water = false, bombling = false;
         for (int i = 0; i < 3; ++i) {

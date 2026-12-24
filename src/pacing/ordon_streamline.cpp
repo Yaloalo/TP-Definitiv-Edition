@@ -42,6 +42,9 @@ HookAction before_cow_initialize(ModContext*, void* args, void* result, void*) {
     }
     const u8 quota = (dComIfG_play_c::getLayerNo(0) == 4) ? 3 : 5;
     if (dMeter2Info_getMaxCount() >= quota) {
+        // CreateHeap() already ran before initialize(), so daCow_c::Delete() unconditionally calls
+        // mSound.deleteObject() when heap != NULL. Initialize mSound before returning false!
+        cow->mSound.init(&cow->current.pos, &cow->eyePos, 3, 1);
         *static_cast<bool*>(result) = false;
         return HOOK_SKIP_ORIGINAL;
     }

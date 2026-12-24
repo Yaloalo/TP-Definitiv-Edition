@@ -118,7 +118,17 @@ void daNpcKakashi_clrSuccessCount() {}
 struct daPy_py_c {
     enum { CUT_TYPE_NM_VERTICAL = 1, CUT_TYPE_JUMP = 10, CUT_TYPE_LARGE_JUMP_INIT, CUT_TYPE_LARGE_JUMP, CUT_TYPE_LARGE_JUMP_FINISH };
 };
-struct daCow_c { bool chase = true; u8 mPrm0 = 0; bool isChaseCowGame() const { return chase; } };
+struct daCow_c {
+    bool chase = true;
+    u8 mPrm0 = 0;
+    struct Pos { int pos = 0; } current;
+    int eyePos = 0;
+    struct Sound {
+        bool inited = false;
+        void init(void*, void*, u8, u8) { inited = true; }
+    } mSound;
+    bool isChaseCowGame() const { return chase; }
+};
 struct npc_ne_class { int8_t mWantsFish = 1; };
 struct daNpc_Pachi_Taro_c { u8 getBitSW() { return 11; } u8 getBitSW2() { return 12; } };
 void fopAcM_onSwitch(void*, u8 sw) { g_switches.insert({0xFF, sw}); }
@@ -198,7 +208,7 @@ int main() {
     g_layer = 4; g_maxCount = 2;
     assert(pacing::ordon::before_cow_initialize(nullptr, cowArgs, &cowOk, nullptr) == HOOK_CONTINUE);
     g_maxCount = 3;
-    assert(pacing::ordon::before_cow_initialize(nullptr, cowArgs, &cowOk, nullptr) == HOOK_SKIP_ORIGINAL && !cowOk);
+    assert(pacing::ordon::before_cow_initialize(nullptr, cowArgs, &cowOk, nullptr) == HOOK_SKIP_ORIGINAL && !cowOk && cow.mSound.inited);
     g_layer = 5; g_maxCount = 4;
     assert(pacing::ordon::before_cow_initialize(nullptr, cowArgs, &cowOk, nullptr) == HOOK_CONTINUE);
     g_eventBits.insert(0x1580); g_maxCount = 19; // Post-Twilight PoH minigame untouched!
